@@ -5,7 +5,7 @@ pkgrel=1
 pkgdesc="Direct USB/RF Fan, RGB & Dual LCD Controller for Lian Li Wireless Devices"
 arch=('x86_64')
 url="https://github.com/petey9y/lianli-suite"
-license=('MIT')
+license=('GPL-3.0-or-later')
 depends=(
     'python'
     'python-pyqt6'
