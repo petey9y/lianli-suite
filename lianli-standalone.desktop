@@ -1,0 +1,13 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Lian Li Suite for Linux
+GenericName=Fan, RGB & LCD Controller
+Comment=Direct USB/RF Fan, RGB & LCD Controller
+Exec=/usr/bin/lianli-suite
+Icon=lianli-standalone
+Terminal=false
+Categories=Utility;Settings;System;
+Keywords=Lian Li;Fan;RGB;LCD;Cooling;
+StartupWMClass=lianli-standalone
+StartupNotify=false

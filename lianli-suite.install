@@ -1,0 +1,13 @@
+post_install() {
+    systemctl disable --now coolercontrol-liqctld.service >/dev/null 2>&1 || true
+    udevadm control --reload-rules >/dev/null 2>&1 || true
+    udevadm trigger >/dev/null 2>&1 || true
+    systemctl reload polkit.service >/dev/null 2>&1 || true
+    update-desktop-database /usr/share/applications >/dev/null 2>&1 || true
+    gtk-update-icon-cache -f -t /usr/share/icons/hicolor >/dev/null 2>&1 || true
+    echo "==> Note: If you previously used lianli-linux, run: systemctl --user disable --now lianli-daemon.service lianli-session.service"
+}
+
+post_upgrade() {
+    post_install
+}

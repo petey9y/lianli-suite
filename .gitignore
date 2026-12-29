@@ -1,0 +1,10 @@
+__pycache__/
+*.py[cod]
+*.bak
+*.orig
+*.tar.gz
+*.pkg.tar.zst
+pkg/
+src/
+profile.json
+.ruff_cache/
