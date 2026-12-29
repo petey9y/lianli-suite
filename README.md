@@ -23,14 +23,17 @@ Native Linux USB & 2.4 GHz L-Wireless Fan Curve, Hardware RGB, and Dual LCD Cont
 
 ## Installation
 
-### Option 1: Arch Linux / Garuda / CachyOS (AUR)
+### Option 1: Arch Linux / Garuda / CachyOS (`makepkg`)
 ```bash
-yay -S lianli-suite
+git clone https://github.competey9y/lianli-suite.git
+cd lianli-suite
+makepkg -si
 ```
 
 ### Option 2: Clone from GitHub (Any Linux Distro)
 ```bash
-git clone https://github.com
+git clone https://github.competey9y/lianli-suite.git
+
 cd lianli-suite
 chmod +x install.sh
 ./install.sh
