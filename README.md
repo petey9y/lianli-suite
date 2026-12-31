@@ -17,6 +17,17 @@ Native Linux USB & 2.4 GHz L-Wireless Fan Curve, Hardware RGB, and Dual LCD Cont
 - **Interactive LCD Theme Studio (`400×400` & `480×480`):** Drag-and-drop canvas designer with Round/Square shape support, custom wallpapers/gradients, outer rings, live sensor widgets, and Wayland screen mirroring.
 - **Desktop Integration:** System tray icon (`Show / Hide`, `Start Minimized to Tray`, clean `Quit`), `--show` flag, persistent window size/position, and headless `systemd` boot service.
 
+## Motherboard Sensor Driver (Nuvoton NCT6687D)
+
+Many newer AMD AM5 (B650/X670/X870) and Intel (Z690/Z790/Z890) motherboards use the **Nuvoton NCT6687-R** Super-I/O sensor chip. Installing the `nct6687d` DKMS kernel driver exposes motherboard fan headers (`CPU Fan`, `Pump Fan`, `System Fan #1–#6`) and `CPU Vcore` (used for live AMD Ryzen CPU wattage) in **System Monitor** and **LCD Theme Studio**:
+
+```bash
+# Arch Linux / Garuda / CachyOS
+paru -S nct6687d-dkms
+sudo modprobe nct6687
+echo nct6687 | sudo tee /etc/modules-load.d/nct6687.conf
+```
+
 ## Compatibility & Other Fan Control Software
 - **CoolerControl (`coolercontrold`):** Fully compatible—CoolerControl can manage motherboard PWM headers and GPU fans alongside Lian Li Suite. (If `coolercontrol-liqctld` is installed, `install.sh` disables it automatically so it does not claim Lian Li USB devices.)
 - **`lianli-linux` (`lianli-daemon.service`):** Must not run simultaneously because both claim the same L-Wireless USB dongle and LCD endpoints.

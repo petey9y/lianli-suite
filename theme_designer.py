@@ -1,10 +1,11 @@
+from gauge_needles import draw_special_gauge, GAUGE_STYLE_KEYS
 #!/usr/bin/env python3
 import copy, datetime, io, json, math, os, pathlib, subprocess, time
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageEnhance, ImageFont
 from PyQt6.QtCore import Qt, QPointF, pyqtSignal
 from PyQt6.QtGui import QColor, QImage, QPainter, QPainterPath, QPen, QPixmap
 from PyQt6.QtWidgets import (
-    QCheckBox, QColorDialog, QComboBox, QFileDialog, QGroupBox,
+    QCheckBox, QColorDialog, QComboBox, QFrame, QSlider, QFileDialog, QGroupBox,
     QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMessageBox, QPushButton,
     QVBoxLayout, QWidget,
 )
@@ -24,7 +25,7 @@ def default_theme(size: int = 480) -> dict:
         "bg_color2": list((18, 36, 68)),
         "bg_image": "",
         "bg_dim": 35,
-        "canvas_shape": "round",
+        "canvas_shape": "square" if int(size) >= 480 else "round",
         "ring_style": "dual_arcs",
         "ring_width": max(6, int(round(16 * s))),
         "ring_left_color": list((56, 189, 248)),
@@ -45,20 +46,53 @@ def default_theme(size: int = 480) -> dict:
             "gpu_freq": {"label": "GPU Freq", "text": "GPU {gpu_freq}", "x": int(round(335 * s)), "y": int(round(212 * s)), "size": max(10, int(round(18 * s))), "color": list((216, 180, 254)), "visible": False},
             "ram_used": {"label": "RAM Used", "text": "RAM {ram_used}", "x": int(round(150 * s)), "y": int(round(292 * s)), "size": max(10, int(round(18 * s))), "color": list((74, 222, 128)), "visible": False},
             "ram_avail": {"label": "RAM Avail", "text": "FREE {ram_avail}", "x": int(round(330 * s)), "y": int(round(292 * s)), "size": max(10, int(round(18 * s))), "color": list((167, 243, 208)), "visible": False},
-            "ram_freq": {"label": "RAM Freq", "text": "MEM {ram_freq}", "x": cx, "y": int(round(292 * s)), "size": max(10, int(round(18 * s))), "color": list((94, 234, 212)), "visible": False},
+            "ram_freq": {"label": "MB RAM Freq", "text": "MEM {ram_freq}", "x": cx, "y": int(round(292 * s)), "size": max(10, int(round(18 * s))), "color": list((94, 234, 212)), "visible": False},
             "cpu_load": {"label": "CPU Load %", "text": "CPU {cpu_load}", "x": int(round(145 * s)), "y": int(round(98 * s)), "size": max(10, int(round(18 * s))), "color": list((56, 189, 248)), "visible": False},
             "gpu_load": {"label": "GPU Load %", "text": "GPU {gpu_load}", "x": int(round(335 * s)), "y": int(round(98 * s)), "size": max(10, int(round(18 * s))), "color": list((192, 132, 252)), "visible": False},
             "vram_used": {"label": "VRAM Used", "text": "VRAM {vram_used}", "x": int(round(335 * s)), "y": int(round(338 * s)), "size": max(10, int(round(18 * s))), "color": list((244, 114, 182)), "visible": False},
-            "cpu_power": {"label": "CPU Power", "text": "CPU {cpu_power}", "x": int(round(145 * s)), "y": int(round(338 * s)), "size": max(10, int(round(18 * s))), "color": list((251, 191, 36)), "visible": False},
-            "gpu_power": {"label": "GPU Power", "text": "GPU {gpu_power}", "x": int(round(335 * s)), "y": int(round(366 * s)), "size": max(10, int(round(18 * s))), "color": list((251, 146, 60)), "visible": False},
+            "vram_freq": {"label": "VRAM Freq", "text": "VMEM {vram_freq}", "x": int(round(335 * s)), "y": int(round(260 * s)), "size": max(10, int(round(18 * s))), "color": list((244, 114, 182)), "visible": False},
+            "cpu_power": {"label": "CPU Watts", "text": "CPU {cpu_power}", "x": int(round(145 * s)), "y": int(round(338 * s)), "size": max(10, int(round(18 * s))), "color": list((251, 191, 36)), "visible": False},
+            "gpu_power": {"label": "GPU Watts", "text": "GPU {gpu_power}", "x": int(round(335 * s)), "y": int(round(366 * s)), "size": max(10, int(round(18 * s))), "color": list((251, 146, 60)), "visible": False},
+            "gpu_edge": {"label": "GPU Edge", "text": "EDGE {gpu_edge}", "x": int(round(335 * s)), "y": int(round(212 * s)), "size": max(10, int(round(18 * s))), "color": list((244, 114, 182)), "visible": False},
+            "gpu_junc": {"label": "GPU Junc", "text": "JUNC {gpu_junc}", "x": int(round(335 * s)), "y": int(round(236 * s)), "size": max(10, int(round(18 * s))), "color": list((251, 146, 60)), "visible": False},
+            "ram_temp": {"label": "RAM MB °C", "text": "RAM {ram_temp}", "x": int(round(150 * s)), "y": int(round(316 * s)), "size": max(10, int(round(18 * s))), "color": list((74, 222, 128)), "visible": False},
+            "vram_temp": {"label": "VRAM °C", "text": "VRAM {vram_temp}", "x": int(round(335 * s)), "y": int(round(316 * s)), "size": max(10, int(round(18 * s))), "color": list((244, 114, 182)), "visible": False},
+            "ssd1_temp": {"label": "SSD 1 °C", "text": "SSD1 {ssd1_temp}", "x": int(round(160 * s)), "y": int(round(366 * s)), "size": max(10, int(round(18 * s))), "color": list((56, 189, 248)), "visible": False},
+            "ssd2_temp": {"label": "SSD 2 °C", "text": "SSD2 {ssd2_temp}", "x": int(round(320 * s)), "y": int(round(366 * s)), "size": max(10, int(round(18 * s))), "color": list((56, 189, 248)), "visible": False},
+            "ssd3_temp": {"label": "SSD 3 °C", "text": "SSD3 {ssd3_temp}", "x": int(round(160 * s)), "y": int(round(388 * s)), "size": max(10, int(round(18 * s))), "color": list((56, 189, 248)), "visible": False},
+            "ssd4_temp": {"label": "SSD 4 °C", "text": "SSD4 {ssd4_temp}", "x": int(round(320 * s)), "y": int(round(388 * s)), "size": max(10, int(round(18 * s))), "color": list((56, 189, 248)), "visible": False},
+            "ssd_temp": {"label": "SSD °C", "text": "SSD {ssd_temp}", "x": int(round(240 * s)), "y": int(round(366 * s)), "size": max(10, int(round(18 * s))), "color": list((56, 189, 248)), "visible": False},
             "swap_used": {"label": "Swap Used", "text": "SWAP {swap_used}", "x": int(round(145 * s)), "y": int(round(366 * s)), "size": max(10, int(round(18 * s))), "color": list((148, 163, 184)), "visible": False},
             "uptime": {"label": "Uptime", "text": "UP {uptime}", "x": cx, "y": int(round(408 * s)), "size": max(10, int(round(16 * s))), "color": list((148, 163, 184)), "visible": False},
         },
     }
 
 
+def _cyber_reactor_pro(sz: int) -> dict:
+    th = default_theme(sz)
+    s = sz / 480.0
+    th["name"] = "Cyber Reactor Pro"
+    th["bg_mode"] = "gradient"
+    th["bg_color1"] = list((11, 18, 40))
+    th["bg_color2"] = list((30, 16, 56))
+    th["ring_style"] = "dual_arcs"
+    th["ring_left_color"] = list((34, 211, 238))
+    th["ring_right_color"] = list((232, 121, 249))
+    th["divider_color"] = list((67, 56, 118))
+    els = th["elements"]
+    els["banner"] = {"label": "Title Banner", "text": "REACTOR OS", "x": int(round(240 * s)), "y": int(round(48 * s)), "size": max(11, int(round(16 * s))), "color": list((34, 211, 238)), "visible": True}
+    els["cpu_lbl"]["color"] = list((103, 232, 249))
+    els["gpu_lbl"]["color"] = list((240, 171, 252))
+    els["pump"]["color"] = list((56, 189, 248))
+    els["gpu_edge"]["visible"] = True; els["gpu_edge"]["x"] = int(round(326 * s)); els["gpu_edge"]["y"] = int(round(218 * s)); els["gpu_edge"]["color"] = list((244, 114, 182))
+    els["cpu_power"]["visible"] = True; els["cpu_power"]["x"] = int(round(154 * s)); els["cpu_power"]["y"] = int(round(218 * s)); els["cpu_power"]["color"] = list((251, 191, 36))
+    els["ram_temp"]["visible"] = True; els["ram_temp"]["x"] = int(round(156 * s)); els["ram_temp"]["y"] = int(round(344 * s)); els["ram_temp"]["color"] = list((74, 222, 128))
+    els["ssd2_temp"]["visible"] = True; els["ssd2_temp"]["x"] = int(round(324 * s)); els["ssd2_temp"]["y"] = int(round(344 * s)); els["ssd2_temp"]["color"] = list((56, 189, 248))
+    return th
+
 BUILTIN_TEMPLATES = {
     "Cyber Neon": lambda sz: default_theme(sz),
+    "Cyber Reactor Pro": _cyber_reactor_pro,
     "Crimson Reactor": lambda sz: {
         **default_theme(sz),
         "name": "Crimson Reactor",
@@ -92,11 +126,49 @@ BUILTIN_TEMPLATES = {
         "ring_right_color": list((165, 243, 252)),
         "show_dividers": False,
     },
+    "Analog Clock (12h)": lambda sz: {
+        **default_theme(sz),
+        "name": "Analog Clock (12h)",
+        "bg_mode": "solid",
+        "bg_color1": list((11, 15, 25)),
+        "ring_style": "analog_clock_dark",
+        "tick_color": list((56, 189, 248)),
+        "tick_len": 32,
+        "tick_width": 5,
+        "show_dividers": False,
+        "clock_mode": "12h_both",
+        "elements": {k: {**v, "visible": False} for k, v in default_theme(sz)["elements"].items()},
+    },
+    "Digital Clock (UTC)": lambda sz: {
+        **default_theme(sz),
+        "name": "Digital Clock (UTC)",
+        "bg_mode": "gradient",
+        "bg_color1": list((10, 16, 30)),
+        "bg_color2": list((22, 34, 58)),
+        "ring_style": "minimal_ticks",
+        "tick_color": list((56, 189, 248)),
+        "tick_len": 12,
+        "tick_width": 3,
+        "show_dividers": False,
+        "clock_mode": "utc_both",
+        "elements": {
+            **{k: {**v, "visible": False} for k, v in default_theme(sz)["elements"].items()},
+            "clock": {
+                **default_theme(sz)["elements"]["clock"],
+                "visible": True,
+                "x": sz // 2,
+                "y": sz // 2,
+                "size": max(36, int(round(62 * (sz / 480.0)))),
+                "color": list((248, 250, 252)),
+            },
+        },
+    },
 }
 
 
-_TELEM_CACHE = {"ts": 0.0, "data": {}, "ram_freq": None, "rapl_prev": None}
-EXTRA_TELEM_KEYS = ["coolant_extra", "cpu_freq", "gpu_freq", "ram_used", "ram_avail", "ram_freq", "cpu_load", "gpu_load", "vram_used", "cpu_power", "gpu_power", "swap_used", "uptime"]
+_TELEM_CACHE = {"ts": 0.0, "data": {}, "ram_freq": None, "rapl_prev": None, "stat_prev": None}
+LEFT_EL_KEYS = ["banner", "cpu_lbl", "cpu_val", "cpu_load", "gpu_lbl", "gpu_val", "gpu_edge", "gpu_junc", "gpu_load", "pump", "liquid", "clock", "ssd1_temp", "ssd2_temp", "ssd3_temp", "ssd4_temp", "uptime"]
+EXTRA_TELEM_KEYS = ["coolant_extra", "cpu_freq", "gpu_freq", "ram_used", "ram_avail", "ram_freq", "ram_temp", "vram_used", "vram_freq", "vram_temp", "ssd_temp", "cpu_power", "gpu_power", "swap_used"]
 def _detect_ram_freq() -> str:
     if _TELEM_CACHE["ram_freq"] is not None: return _TELEM_CACHE["ram_freq"]
     for cmd in (["lshw", "-short", "-C", "memory"], ["udevadm", "info", "--export-db"]):
@@ -114,7 +186,7 @@ def _detect_ram_freq() -> str:
 def _get_extra_telemetry() -> dict:
     now = time.monotonic()
     if now - _TELEM_CACHE["ts"] < 1.0 and _TELEM_CACHE["data"]: return _TELEM_CACHE["data"]
-    d = {"{cpu_freq}": "-- GHz", "{gpu_freq}": "-- MHz", "{ram_used}": "-- GB", "{ram_avail}": "-- GB", "{ram_freq}": _detect_ram_freq(), "{cpu_load}": "--%", "{gpu_load}": "--%", "{vram_used}": "-- GB", "{cpu_power}": "-- W", "{gpu_power}": "-- W", "{swap_used}": "-- GB", "{uptime}": "--"}
+    d = {"{cpu_freq}": "-- GHz", "{gpu_freq}": "-- MHz", "{ram_used}": "-- GB", "{ram_avail}": "-- GB", "{ram_freq}": _detect_ram_freq(), "{cpu_load}": "--%", "{gpu_load}": "--%", "{vram_used}": "-- GB", "{vram_freq}": "-- MHz", "{cpu_power}": "-- W", "{gpu_power}": "-- W", "{gpu_edge}": "--°", "{gpu_junc}": "--°", "{ram_temp}": "--°", "{vram_temp}": "--°", "{ssd1_temp}": "--°", "{ssd2_temp}": "--°", "{ssd3_temp}": "--°", "{ssd4_temp}": "--°", "{ssd1_full}": "--", "{ssd2_full}": "--", "{ssd3_full}": "--", "{ssd4_full}": "--", "{ssd_temp}": "--°", "{ssd_all}": "--", "{swap_used}": "-- GB", "{uptime}": "--"}
     try:
         freqs = [int(p.read_text().strip()) for p in pathlib.Path("/sys/devices/system/cpu").glob("cpu[0-9]*/cpufreq/scaling_cur_freq")]
         if freqs: d["{cpu_freq}"] = f"{(sum(freqs) / len(freqs)) / 1_000_000.0:.2f} GHz"
@@ -125,13 +197,67 @@ def _get_extra_telemetry() -> dict:
         if tot > 0: d["{ram_used}"] = f"{(tot - avail) / 1048576.0:.1f} GB"; d["{ram_avail}"] = f"{avail / 1048576.0:.1f} GB"
         d["{swap_used}"] = f"{max(0, mem.get('SwapTotal', 0) - mem.get('SwapFree', 0)) / 1048576.0:.1f} GB"
     except Exception: pass
+    cpu_pct_val = 0.0
     try:
-        la = float(pathlib.Path("/proc/loadavg").read_text().split()[0])
-        d["{cpu_load}"] = f"{min(100.0, (la / max(1, os.cpu_count() or 1)) * 100.0):.0f}%"
+        parts = [int(x) for x in pathlib.Path("/proc/stat").read_text().splitlines()[0].split()[1:8]]
+        tot_j, idle_j = sum(parts), parts[3] + parts[4]
+        sp = _TELEM_CACHE["stat_prev"]
+        _TELEM_CACHE["stat_prev"] = (tot_j, idle_j)
+        if sp and tot_j > sp[0]:
+            cpu_pct_val = max(0.0, min(100.0, (1.0 - (idle_j - sp[1]) / (tot_j - sp[0])) * 100.0))
+        else:
+            la = float(pathlib.Path("/proc/loadavg").read_text().split()[0])
+            cpu_pct_val = min(100.0, (la / max(1, os.cpu_count() or 1)) * 100.0)
+        d["{cpu_load}"] = f"{cpu_pct_val:.0f}%"
     except Exception: pass
     try:
         up_s = int(float(pathlib.Path("/proc/uptime").read_text().split()[0])); hrs, rem = divmod(up_s, 3600)
         d["{uptime}"] = f"{hrs}h {rem // 60:02d}m"
+    except Exception: pass
+    try:
+        dimms = []
+        for hw in pathlib.Path("/sys/class/hwmon").glob("hwmon*"):
+            nm = (hw / "name").read_text().strip() if (hw / "name").exists() else ""
+            if nm in ("spd5118", "jc42") and (hw / "temp1_input").exists():
+                mc = int((hw / "temp1_input").read_text().strip())
+                if 5000 <= mc <= 120000:
+                    dimms.append(mc / 1000.0)
+        if dimms:
+            d["{ram_temp}"] = f"{sum(dimms) / len(dimms):.0f}°"
+        slot_map = {}
+        unmapped = []
+        root_to_slot = {"0000:00:01.2": 1, "0000:00:01.3": 1, "0000:00:01.4": 2, "0000:00:02.1": 3, "0000:00:02.2": 4, "0000:00:02.4": 4}
+        for hw in sorted(pathlib.Path("/sys/class/hwmon").glob("hwmon*")):
+            nm = (hw / "name").read_text().strip() if (hw / "name").exists() else ""
+            if nm == "nvme" and (hw / "temp1_input").exists():
+                mc = int((hw / "temp1_input").read_text().strip())
+                if 5000 <= mc <= 120000:
+                    val_c = mc / 1000.0
+                    rp = str((hw / "device" / "device").resolve())
+                    slot = next((s for r, s in root_to_slot.items() if f"/{r}/" in rp), None)
+                    if slot and slot not in slot_map:
+                        slot_map[slot] = val_c
+                    else:
+                        unmapped.append(val_c)
+        for val_c in unmapped:
+            for s in (1, 2, 3, 4):
+                if s not in slot_map:
+                    slot_map[s] = val_c
+                    break
+        for s in (1, 2, 3, 4):
+            if s in slot_map:
+                d[f"{{ssd{s}_temp}}"] = f"{slot_map[s]:.0f}°"
+                d[f"{{ssd{s}_full}}"] = f"{slot_map[s]:.1f} °C"
+        nvmes = []
+        for hw in sorted(pathlib.Path("/sys/class/hwmon").glob("hwmon*")):
+            nm = (hw / "name").read_text().strip() if (hw / "name").exists() else ""
+            if nm == "nvme" and (hw / "temp1_input").exists():
+                mc = int((hw / "temp1_input").read_text().strip())
+                if 5000 <= mc <= 120000:
+                    nvmes.append(mc / 1000.0)
+        if nvmes:
+            d["{ssd_temp}"] = f"{max(nvmes):.0f}°"
+            d["{ssd_all}"] = " / ".join(f"{t:.1f} °C" for t in nvmes)
     except Exception: pass
     for card in sorted(pathlib.Path("/sys/class/drm").glob("card[0-9]*/device")):
         try:
@@ -142,25 +268,83 @@ def _get_extra_telemetry() -> dict:
                     if "*" in ln:
                         mhz = "".join(c for c in ln.split(":")[1] if c.isdigit())
                         if mhz: d["{gpu_freq}"] = f"{mhz} MHz"
-            for pwr_p in card.glob("hwmon/hwmon*/power1_average"):
-                uw = int(pwr_p.read_text().strip())
-                if uw > 0: d["{gpu_power}"] = f"{uw / 1_000_000.0:.0f} W"
+            if (card / "pp_dpm_mclk").exists():
+                for ln in (card / "pp_dpm_mclk").read_text().splitlines():
+                    if "*" in ln:
+                        mhz = "".join(c for c in ln.split(":")[1] if c.isdigit())
+                        if mhz: d["{vram_freq}"] = f"{mhz} MHz"
+            for hw in card.glob("hwmon/hwmon*"):
+                pwr_p = hw / "power1_average"
+                if pwr_p.exists():
+                    uw = int(pwr_p.read_text().strip())
+                    if uw > 0: d["{gpu_power}"] = f"{uw / 1_000_000.0:.0f} W"
+                for t_in in sorted(hw.glob("temp*_input")):
+                    lbl_f = t_in.with_name(t_in.name.replace("_input", "_label"))
+                    lbl_t = lbl_f.read_text().strip().lower() if lbl_f.exists() else ""
+                    mc = int(t_in.read_text().strip())
+                    if mc > 0:
+                        if lbl_t == "edge" or (not lbl_t and t_in.name == "temp1_input"):
+                            d["{gpu_edge}"] = f"{mc / 1000.0:.0f}°"
+                        elif lbl_t == "junction" or (not lbl_t and t_in.name == "temp2_input"):
+                            d["{gpu_junc}"] = f"{mc / 1000.0:.0f}°"
+                        elif lbl_t == "mem":
+                            d["{vram_temp}"] = f"{mc / 1000.0:.0f}°"
         except Exception: pass
     if d["{gpu_freq}"] == "-- MHz":
         try:
-            out = subprocess.check_output(["nvidia-smi", "--query-gpu=clocks.gr,utilization.gpu,memory.used,power.draw", "--format=csv,noheader,nounits"], stderr=subprocess.DEVNULL, text=True, timeout=0.8).strip()
+            out = subprocess.check_output(["nvidia-smi", "--query-gpu=clocks.gr,clocks.mem,utilization.gpu,memory.used,power.draw", "--format=csv,noheader,nounits"], stderr=subprocess.DEVNULL, text=True, timeout=0.8).strip()
             if out:
-                gclk, gload, gmem, gpwr = [x.strip() for x in out.split(",")[:4]]
-                d["{gpu_freq}"] = f"{gclk} MHz"; d["{gpu_load}"] = f"{gload}%"; d["{vram_used}"] = f"{float(gmem) / 1024.0:.1f} GB"; d["{gpu_power}"] = f"{float(gpwr):.0f} W"
+                gclk, mclk, gload, gmem, gpwr = [x.strip() for x in out.split(",")[:5]]
+                d["{gpu_freq}"] = f"{gclk} MHz"; d["{vram_freq}"] = f"{mclk} MHz"; d["{gpu_load}"] = f"{gload}%"; d["{vram_used}"] = f"{float(gmem) / 1024.0:.1f} GB"; d["{gpu_power}"] = f"{float(gpwr):.0f} W"
         except Exception: pass
+    got_hw_pwr = False
     try:
-        rapl_p = pathlib.Path("/sys/class/powercap/intel-rapl:0/energy_uj")
-        if rapl_p.exists():
-            ej = int(rapl_p.read_text().strip()); prev = _TELEM_CACHE["rapl_prev"]; _TELEM_CACHE["rapl_prev"] = (now, ej)
-            if prev and now > prev[0] and ej >= prev[1]:
-                watts = ((ej - prev[1]) / 1_000_000.0) / (now - prev[0])
-                if 0.5 <= watts <= 500.0: d["{cpu_power}"] = f"{watts:.0f} W"
+        for hw in pathlib.Path("/sys/class/hwmon").glob("hwmon*"):
+            nm = (hw / "name").read_text().strip() if (hw / "name").exists() else ""
+            if nm in ("zenergy", "amd_energy"):
+                for p_in in sorted(hw.glob("power*_input")):
+                    lbl_f = p_in.with_name(p_in.name.replace("_input", "_label"))
+                    lbl_t = lbl_f.read_text().strip().lower() if lbl_f.exists() else ""
+                    if "package" in lbl_t or "socket" in lbl_t or p_in.name == "power1_input":
+                        uw = int(p_in.read_text().strip())
+                        if uw > 0:
+                            d["{cpu_power}"] = f"{uw / 1_000_000.0:.0f} W"
+                            got_hw_pwr = True
+                            break
+            if got_hw_pwr:
+                break
     except Exception: pass
+    if not got_hw_pwr:
+        try:
+            rapl_p = pathlib.Path("/sys/class/powercap/intel-rapl:0/energy_uj")
+            if rapl_p.exists():
+                ej = int(rapl_p.read_text().strip()); prev = _TELEM_CACHE["rapl_prev"]; _TELEM_CACHE["rapl_prev"] = (now, ej)
+                if prev and now > prev[0] and ej >= prev[1]:
+                    watts = ((ej - prev[1]) / 1_000_000.0) / (now - prev[0])
+                    if 0.5 <= watts <= 500.0:
+                        d["{cpu_power}"] = f"{watts:.0f} W"
+                        got_hw_pwr = True
+        except Exception: pass
+    if not got_hw_pwr:
+        try:
+            vcore_v = 1.05
+            for lbl_p in pathlib.Path("/sys/class/hwmon").glob("hwmon*/in*_label"):
+                if lbl_p.read_text().strip() == "CPU Vcore":
+                    inp_p = lbl_p.with_name(lbl_p.name.replace("_label", "_input"))
+                    if inp_p.exists():
+                        mv = int(inp_p.read_text().strip())
+                        if 400 <= mv <= 1800:
+                            vcore_v = mv / 1000.0
+                            break
+            ghz = 3.5
+            if d["{cpu_freq}"].endswith("GHz"):
+                ghz = float(d["{cpu_freq}"].split()[0])
+            phys_cores = max(2, (os.cpu_count() or 12) // 2)
+            base_idle = 14.0 + phys_cores * 1.1
+            dyn_w = phys_cores * (vcore_v ** 2) * ghz * (0.18 + 2.85 * ((cpu_pct_val / 100.0) ** 0.85))
+            est_w = max(12.0, min(350.0, base_idle + dyn_w))
+            d["{cpu_power}"] = f"{est_w:.0f} W"
+        except Exception: pass
     _TELEM_CACHE["ts"] = now; _TELEM_CACHE["data"] = d; return d
 def _load_font(px: int):
     for fp in (
@@ -239,14 +423,28 @@ def render_custom_theme_image(
         span = int(360 * max(cpu_pct, gpu_pct))
         if span > 2:
             draw.arc(box, start=-90, end=-90 + span, fill=lc, width=rw)
+    elif ring_style in GAUGE_STYLE_KEYS:
+        _tm = theme.get("clock_mode", "12h_both")
+        _atz = "utc" if _tm in ("utc_both", "utc_12h", "utc_24h") else ("24h" if _tm in ("24h_both", "24h_utc") else "12h")
+        _num_pt = int(theme.get("dial_num_size", 20))
+        _n_len = int(theme.get("needle_len", 85))
+        _n_wid = int(theme.get("needle_width", 5))
+        _n_col = tuple(int(v) for v in theme.get("needle_color", theme.get("tick_color", lc)))
+        _t_col = tuple(int(v) for v in theme.get("tick_color", lc))
+        _c_col = tuple(int(v) for v in theme.get("needle_center_color", [56, 189, 248]))
+        draw_special_gauge(draw, sz, ring_style, pct=max(cpu_pct, gpu_pct), tick_len=int(theme.get("tick_len", 16)), tick_width=int(theme.get("tick_width", 4)), needle_color=_n_col, ring_color=lc, label_text=f"CPU {cpu_temp:.0f}°  GPU {gpu_temp:.0f}°", analog_tz=_atz, num_pt=_num_pt, needle_len_pct=_n_len, needle_w=_n_wid, tick_color=_t_col, center_color=_c_col, center_len_pct=int(theme.get("center_len", 85)), center_w=int(theme.get("center_width", 2)), peg_size=int(theme.get("peg_size", 12)), peg_ring_w=int(theme.get("peg_ring_w", 3)), peg_color=tuple(int(v) for v in theme.get("peg_color", theme.get("needle_color", lc))))
     elif ring_style == "minimal_ticks":
         cx = cy = sz // 2
         rad = sz // 2 - pad
+        t_len = max(4, min(48, int(theme.get("tick_len", theme.get("tick_size", 12)))))
+        t_w = max(1, min(16, int(theme.get("tick_width", 3))))
+        tc_custom = theme.get("tick_color")
         for deg in range(0, 360, 15):
             a = math.radians(deg)
-            x1, y1 = cx + int((rad - 10) * math.cos(a)), cy + int((rad - 10) * math.sin(a))
+            x1, y1 = cx + int((rad - t_len) * math.cos(a)), cy + int((rad - t_len) * math.sin(a))
             x2, y2 = cx + int(rad * math.cos(a)), cy + int(rad * math.sin(a))
-            draw.line((x1, y1, x2, y2), fill=lc if deg < 180 else rc, width=3)
+            col_t = tuple(int(v) for v in tc_custom) if tc_custom else (lc if deg < 180 else rc)
+            draw.line((x1, y1, x2, y2), fill=col_t, width=t_w)
 
     if theme.get("show_dividers", True):
         dc = tuple(int(v) for v in theme.get("divider_color", [45, 62, 88]))
@@ -254,7 +452,15 @@ def render_custom_theme_image(
         draw.line((sz // 2, int(105 * s), sz // 2, int(222 * s)), fill=dc, width=2)
         draw.line((int(95 * s), int(236 * s), sz - int(95 * s), int(236 * s)), fill=dc, width=2)
 
-    now_s = datetime.datetime.now().strftime("%I:%M %p")
+    _cm = theme.get("clock_mode", "12h_both")
+    _now_loc = datetime.datetime.now()
+    _now_utc = datetime.datetime.now(datetime.timezone.utc)
+    if _cm in ("utc_both", "12h_utc", "24h_utc"):
+        now_s = _now_utc.strftime("%H:%M UTC")
+    elif _cm in ("24h_both", "utc_24h"):
+        now_s = _now_loc.strftime("%H:%M")
+    else:
+        now_s = _now_loc.strftime("%I:%M %p")
     subs = {
         "{cpu}": f"{cpu_temp:.0f}°",
         "{gpu}": f"{gpu_temp:.0f}°" if gpu_temp > 0 else "--",
@@ -359,6 +565,9 @@ class ThemeCanvasWidget(QWidget):
             self.theme, cpu_temp=cpu_t, gpu_temp=gpu_t, pump_rpm=pump_rpm, coolant_c=liq_c,
             selected_key=self.selected_key,
         ).resize((250, 250), Image.Resampling.BILINEAR)
+        _bp = max(0, min(100, int(getattr(self, "preview_brightness", self.theme.get("_preview_brightness", 100)))))
+        if _bp < 100:
+            pil_img = ImageEnhance.Brightness(pil_img).enhance(_bp / 100.0)
         qim = QImage(pil_img.tobytes("raw", "RGB"), 250, 250, 250 * 3, QImage.Format.Format_RGB888)
         pix = QPixmap.fromImage(qim)
         is_sq = (self.theme.get("canvas_shape", "round") == "square")
@@ -369,6 +578,7 @@ class ThemeCanvasWidget(QWidget):
             clip.addEllipse(3, 3, 244, 244)
         p.setClipPath(clip)
         p.drawPixmap(0, 0, pix)
+
         if self.dragging:
             p.setPen(QPen(QColor("#38bdf8"), 1, Qt.PenStyle.DashLine))
             p.drawLine(125, 0, 125, 250)
@@ -417,7 +627,7 @@ class ThemeDesignerWidget(QWidget):
         body = QVBoxLayout()
         left_col = QVBoxLayout()
         self.canvas = ThemeCanvasWidget()
-        self.canvas.set_theme(self.cur_theme)
+        self.canvas.preview_brightness = int(self.ts_br_sl.value()) if hasattr(self, "ts_br_sl") else int(self.cur_theme.get("_preview_brightness", 85)); self.canvas.set_theme(self.cur_theme)
         self.canvas.elementSelected.connect(self._sync_el_controls)
         self.canvas.elementMoved.connect(lambda *_: self._persist_draft())
         left_col.addWidget(self.canvas, 0, Qt.AlignmentFlag.AlignCenter)
@@ -434,9 +644,24 @@ class ThemeDesignerWidget(QWidget):
         self.bg_mode_cb = QComboBox()
         self.bg_mode_cb.addItems(["Solid Color", "Gradient", "Custom Wallpaper Image"])
         self.bg_mode_cb.setCurrentIndex({"solid": 0, "gradient": 1, "image": 2}.get(self.cur_theme.get("bg_mode", "solid"), 0))
-        self.bg_mode_cb.setFixedWidth(225)
+        self.bg_mode_cb.setFixedWidth(145)
         self.bg_mode_cb.currentIndexChanged.connect(self._on_bg_mode_changed)
-        bg_r1.addWidget(bgl); bg_r1.addWidget(self.bg_mode_cb); bg_r1.addStretch(1); ctrl.addLayout(bg_r1)
+        wdl = QLabel("Watch Dial"); wdl.setStyleSheet("font-size:12px;color:#cbd5e1;background:transparent")
+        self.watch_dial_cb = QComboBox()
+        self._watch_dials = [
+            ("None (Custom)", ""),
+            ("Royal Geneva Gold", "/home/lnx/lianli-suite/watch_dials/royal_geneva_gold.png"),
+            ("Tourbillon Midnight", "/home/lnx/lianli-suite/watch_dials/tourbillon_midnight.png"),
+            ("Diver 300M Lume", "/home/lnx/lianli-suite/watch_dials/diver_300m_lume.png"),
+            ("Aviator Titanium", "/home/lnx/lianli-suite/watch_dials/aviator_titanium.png"),
+            ("Carrera Carbon", "/home/lnx/lianli-suite/watch_dials/carrera_carbon.png"),
+            ("Moonphase Silver", "/home/lnx/lianli-suite/watch_dials/moonphase_silver.png"),
+        ]
+        self.watch_dial_cb.addItems([x[0] for x in self._watch_dials])
+        cur_img = str(self.cur_theme.get("bg_image", ""))
+        self.watch_dial_cb.setCurrentIndex(next((i for i, x in enumerate(self._watch_dials) if x[1] and x[1] == cur_img), 0))
+        self.watch_dial_cb.currentIndexChanged.connect(self._on_watch_dial_selected)
+        bg_r1.addWidget(bgl); bg_r1.addWidget(self.bg_mode_cb); bg_r1.addSpacing(8); self.watch_dial_cb.setFixedWidth(155); bg_r1.addWidget(wdl); bg_r1.addWidget(self.watch_dial_cb); bg_r1.addStretch(1); ctrl.addLayout(bg_r1)
 
         self._theme_col_btns = {}
         bg_r2 = QHBoxLayout()
@@ -446,30 +671,115 @@ class ThemeDesignerWidget(QWidget):
         ctrl.addLayout(bg_r2)
 
         rg_r1 = QHBoxLayout()
-        rgl = QLabel("Outer Ring"); rgl.setFixedWidth(78); rgl.setStyleSheet("font-size:12px;color:#cbd5e1;background:transparent")
+        rgl = QLabel("Outer Ring"); rgl.setFixedWidth(74); rgl.setStyleSheet("font-size:12px;color:#cbd5e1;background:transparent")
         self.ring_cb = QComboBox()
-        self.ring_cb.addItems(["Dual CPU/GPU Arcs", "Full 360° Ring", "Minimal Ticks", "None"])
-        self.ring_cb.setCurrentIndex({"dual_arcs": 0, "full_ring": 1, "minimal_ticks": 2, "none": 3}.get(self.cur_theme.get("ring_style", "dual_arcs"), 0))
-        self.ring_cb.setFixedWidth(185)
+        self.ring_cb.addItems(["Dual CPU/GPU Arcs", "Full 360° Ring", "Minimal Ticks", "None", "Tachometer Needle", "Speedometer Needle", "Analog Clock (Obsidian)", "Analog Clock (Chrono)", "Analog Clock (Skeleton)"])
+        self.ring_cb.setCurrentIndex({"dual_arcs": 0, "full_ring": 1, "minimal_ticks": 2, "none": 3, "tach_needle": 4, "speedo_needle": 5, "analog_clock_dark": 6, "analog_clock_chrono": 7, "analog_clock_skeleton": 8}.get(self.cur_theme.get("ring_style", "dual_arcs"), 0))
+        self.ring_cb.setFixedWidth(148)
+        self.ring_wrap = QFrame()
+        self.ring_wrap.setStyleSheet("QFrame{border:1px solid #94a3b8;border-radius:6px;background:transparent}")
+        _rwl = QHBoxLayout(self.ring_wrap); _rwl.setContentsMargins(0, 0, 0, 0); _rwl.addWidget(self.ring_cb)
         self.ring_cb.currentIndexChanged.connect(self._on_ring_changed)
-        rg_r1.addWidget(rgl); rg_r1.addWidget(self.ring_cb); rg_r1.addStretch(1); ctrl.addLayout(rg_r1)
+        self.tk_l_min = QPushButton("-"); self.tk_l_min.setFixedSize(24, 26); self.tk_l_min.setStyleSheet("font-size:15px;font-weight:bold;padding:0px"); self.tk_l_min.clicked.connect(lambda: self._step_tick_dim("tick_len", -2, 4, 48))
+        self.tk_lbl = QLabel(f"H:{int(self.cur_theme.get('tick_len', 12))}"); self.tk_lbl.setFixedSize(42, 26); self.tk_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter); self.tk_lbl.setStyleSheet("font-size:11px;font-weight:bold;color:#38bdf8;background:#1e293b;border:1px solid #334155;border-radius:5px")
+        self.tk_l_pls = QPushButton("+"); self.tk_l_pls.setFixedSize(24, 26); self.tk_l_pls.setStyleSheet("font-size:15px;font-weight:bold;padding:0px"); self.tk_l_pls.clicked.connect(lambda: self._step_tick_dim("tick_len", 2, 4, 48))
+        self.tk_w_min = QPushButton("-"); self.tk_w_min.setFixedSize(24, 26); self.tk_w_min.setStyleSheet("font-size:15px;font-weight:bold;padding:0px"); self.tk_w_min.clicked.connect(lambda: self._step_tick_dim("tick_width", -1, 1, 16))
+        self.tk_w_lbl = QLabel(f"W:{int(self.cur_theme.get('tick_width', 3))}"); self.tk_w_lbl.setFixedSize(40, 26); self.tk_w_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter); self.tk_w_lbl.setStyleSheet("font-size:11px;font-weight:bold;color:#38bdf8;background:#1e293b;border:1px solid #334155;border-radius:5px")
+        self.tk_w_pls = QPushButton("+"); self.tk_w_pls.setFixedSize(24, 26); self.tk_w_pls.setStyleSheet("font-size:15px;font-weight:bold;padding:0px"); self.tk_w_pls.clicked.connect(lambda: self._step_tick_dim("tick_width", 1, 1, 16))
+        self.tk_col_b = QPushButton("Tick Color"); self.tk_col_b.setFixedWidth(98); self.tk_col_b.clicked.connect(self._pick_tick_color)
+        self._theme_col_btns["tick_color"] = self.tk_col_b
+        self.tk_h_box = QFrame()
+        self.tk_h_box.setStyleSheet("QFrame{border:1px solid #94a3b8;border-radius:6px;background:#0f172a}QLabel{border:none;background:transparent}QPushButton{border:none;background:transparent;color:#f8fafc}QPushButton:hover{background:#1e293b}")
+        _hl = QHBoxLayout(self.tk_h_box); _hl.setContentsMargins(2, 1, 2, 1); _hl.setSpacing(2)
+        for _w in (self.tk_l_min, self.tk_lbl, self.tk_l_pls): _hl.addWidget(_w)
+        self.tk_w_box = QFrame()
+        self.tk_w_box.setStyleSheet("QFrame{border:1px solid #94a3b8;border-radius:6px;background:#0f172a}QLabel{border:none;background:transparent}QPushButton{border:none;background:transparent;color:#f8fafc}QPushButton:hover{background:#1e293b}")
+        _wl = QHBoxLayout(self.tk_w_box); _wl.setContentsMargins(2, 1, 2, 1); _wl.setSpacing(2)
+        for _w in (self.tk_w_min, self.tk_w_lbl, self.tk_w_pls): _wl.addWidget(_w)
+        self.pg_min = QPushButton("-"); self.pg_min.setFixedSize(24, 26); self.pg_min.setStyleSheet("font-size:15px;font-weight:bold;padding:0px"); self.pg_min.clicked.connect(lambda: self._step_peg_size(-2))
+        self.pg_lbl = QLabel(f"P:{int(self.cur_theme.get('peg_size', 12))}"); self.pg_lbl.setFixedSize(38, 26); self.pg_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter); self.pg_lbl.setStyleSheet("font-size:11px;font-weight:bold;color:#38bdf8")
+        self.pg_pls = QPushButton("+"); self.pg_pls.setFixedSize(24, 26); self.pg_pls.setStyleSheet("font-size:15px;font-weight:bold;padding:0px"); self.pg_pls.clicked.connect(lambda: self._step_peg_size(2))
+        self.pg_box = QFrame()
+        self.pg_box.setStyleSheet("QFrame{border:1px solid #94a3b8;border-radius:6px;background:#0f172a}QLabel{border:none;background:transparent}QPushButton{border:none;background:transparent;color:#f8fafc}QPushButton:hover{background:#1e293b}")
+        _pl = QHBoxLayout(self.pg_box); _pl.setContentsMargins(2, 1, 2, 1); _pl.setSpacing(2)
+        for _w in (self.pg_min, self.pg_lbl, self.pg_pls): _pl.addWidget(_w)
+        rg_r1.addWidget(rgl); rg_r1.addWidget(self.ring_wrap); rg_r1.addStretch(1); rg_r1.addWidget(self.tk_h_box); rg_r1.addStretch(1); rg_r1.addWidget(self.tk_w_box); rg_r1.addStretch(1); rg_r1.addWidget(self.tk_col_b); rg_r1.addStretch(1); rg_r1.addWidget(self.pg_box)
+        ctrl.addLayout(rg_r1)
+
+        rg_hands = QHBoxLayout()
+        nhl = QLabel("Needles"); nhl.setFixedWidth(74); nhl.setStyleSheet("font-size:12px;color:#cbd5e1;background:transparent")
+        _box_qss = "QFrame{border:1px solid #94a3b8;border-radius:6px;background:#0f172a}QLabel{border:none;background:transparent}QPushButton{border:none;background:transparent;color:#f8fafc}QPushButton:hover{background:#1e293b}"
+        _btn_qss = "font-size:15px;font-weight:bold;padding:0px"
+        _val_qss = "font-size:11px;font-weight:bold;color:#38bdf8"
+
+        self.nd_l_min = QPushButton("-"); self.nd_l_min.setFixedSize(24, 26); self.nd_l_min.setStyleSheet(_btn_qss); self.nd_l_min.clicked.connect(lambda: self._step_needle_dim("needle_len", -5, 35, 120))
+        self.nd_l_lbl = QLabel(f"L:{int(self.cur_theme.get('needle_len', 85))}%"); self.nd_l_lbl.setFixedSize(46, 26); self.nd_l_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter); self.nd_l_lbl.setStyleSheet(_val_qss)
+        self.nd_l_pls = QPushButton("+"); self.nd_l_pls.setFixedSize(24, 26); self.nd_l_pls.setStyleSheet(_btn_qss); self.nd_l_pls.clicked.connect(lambda: self._step_needle_dim("needle_len", 5, 35, 120))
+        self.nd_l_box = QFrame(); self.nd_l_box.setStyleSheet(_box_qss)
+        _nl = QHBoxLayout(self.nd_l_box); _nl.setContentsMargins(2, 1, 2, 1); _nl.setSpacing(2)
+        for _w in (self.nd_l_min, self.nd_l_lbl, self.nd_l_pls): _nl.addWidget(_w)
+
+        self.nd_w_min = QPushButton("-"); self.nd_w_min.setFixedSize(24, 26); self.nd_w_min.setStyleSheet(_btn_qss); self.nd_w_min.clicked.connect(lambda: self._step_needle_dim("needle_width", -1, 1, 18))
+        self.nd_w_lbl = QLabel(f"W:{int(self.cur_theme.get('needle_width', 5))}"); self.nd_w_lbl.setFixedSize(38, 26); self.nd_w_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter); self.nd_w_lbl.setStyleSheet(_val_qss)
+        self.nd_w_pls = QPushButton("+"); self.nd_w_pls.setFixedSize(24, 26); self.nd_w_pls.setStyleSheet(_btn_qss); self.nd_w_pls.clicked.connect(lambda: self._step_needle_dim("needle_width", 1, 1, 18))
+        self.nd_w_box = QFrame(); self.nd_w_box.setStyleSheet(_box_qss)
+        _nw = QHBoxLayout(self.nd_w_box); _nw.setContentsMargins(2, 1, 2, 1); _nw.setSpacing(2)
+        for _w in (self.nd_w_min, self.nd_w_lbl, self.nd_w_pls): _nw.addWidget(_w)
+
+        self.nd_n_min = QPushButton("-"); self.nd_n_min.setFixedSize(24, 26); self.nd_n_min.setStyleSheet(_btn_qss); self.nd_n_min.clicked.connect(lambda: self._step_needle_dim("dial_num_size", -2, 10, 44))
+        self.nd_n_lbl = QLabel(f"#{int(self.cur_theme.get('dial_num_size', 20))}"); self.nd_n_lbl.setFixedSize(38, 26); self.nd_n_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter); self.nd_n_lbl.setStyleSheet(_val_qss)
+        self.nd_n_pls = QPushButton("+"); self.nd_n_pls.setFixedSize(24, 26); self.nd_n_pls.setStyleSheet(_btn_qss); self.nd_n_pls.clicked.connect(lambda: self._step_needle_dim("dial_num_size", 2, 10, 44))
+        self.nd_n_box = QFrame(); self.nd_n_box.setStyleSheet(_box_qss)
+        _nn = QHBoxLayout(self.nd_n_box); _nn.setContentsMargins(2, 1, 2, 1); _nn.setSpacing(2)
+        for _w in (self.nd_n_min, self.nd_n_lbl, self.nd_n_pls): _nn.addWidget(_w)
+
+        self._needle_edit_target = "hand"
+        self.nd_col_b = QPushButton("Hand Color"); self.nd_col_b.setFixedWidth(92); self.nd_col_b.clicked.connect(self._pick_needle_color)
+        self._theme_col_btns["needle_color"] = self.nd_col_b
+        self.nd_ctr_b = QPushButton("Center"); self.nd_ctr_b.setFixedWidth(64); self.nd_ctr_b.clicked.connect(self._pick_needle_center_color)
+        self._theme_col_btns["needle_center_color"] = self.nd_ctr_b
+        self.nd_peg_b = QPushButton("Peg"); self.nd_peg_b.setFixedWidth(54); self.nd_peg_b.clicked.connect(self._pick_needle_peg_color)
+        self._theme_col_btns["peg_color"] = self.nd_peg_b
+        rg_hands.addWidget(nhl); rg_hands.addWidget(self.nd_l_box); rg_hands.addSpacing(4); rg_hands.addWidget(self.nd_w_box); rg_hands.addSpacing(4); rg_hands.addWidget(self.nd_n_box); rg_hands.addStretch(1); rg_hands.addWidget(self.nd_col_b); rg_hands.addSpacing(4); rg_hands.addWidget(self.nd_ctr_b); rg_hands.addSpacing(4); rg_hands.addWidget(self.nd_peg_b); rg_hands.addStretch(1)
+        ctrl.addLayout(rg_hands)
 
         rg_r2 = QHBoxLayout()
         for lbl, fld in (("Left Arc Color", "ring_left_color"), ("Right Arc Color", "ring_right_color")):
             b = QPushButton(lbl); b.clicked.connect(lambda _=False, f=fld: self._pick_theme_color(f)); rg_r2.addWidget(b); self._theme_col_btns[fld] = b
         self.div_chk = QCheckBox("Dividers"); self.div_chk.setChecked(bool(self.cur_theme.get("show_dividers", True)))
         self.div_chk.toggled.connect(self._on_div_toggled); rg_r2.addWidget(self.div_chk)
+        self.clk_mode_cb = QComboBox()
+        self._clk_modes = [
+            ("12h Local (Both)", "12h_both"),
+            ("24h Local (Both)", "24h_both"),
+            ("UTC (Both)", "utc_both"),
+            ("12h Analog / UTC Digital", "12h_utc"),
+            ("24h Analog / UTC Digital", "24h_utc"),
+            ("UTC Analog / 12h Digital", "utc_12h"),
+            ("UTC Analog / 24h Digital", "utc_24h"),
+        ]
+        self.clk_mode_cb.addItems([x[0] for x in self._clk_modes])
+        cur_cm = self.cur_theme.get("clock_mode", "12h_both")
+        self.clk_mode_cb.setCurrentIndex(next((i for i, x in enumerate(self._clk_modes) if x[1] == cur_cm), 0))
+        self.clk_mode_cb.currentIndexChanged.connect(self._on_clock_mode_changed)
+        rg_r2.addWidget(self.clk_mode_cb)
         ctrl.addLayout(rg_r2)
 
         el_r1 = QHBoxLayout()
         ell = QLabel("Element"); ell.setFixedWidth(78); ell.setStyleSheet("font-size:12px;color:#cbd5e1;background:transparent")
         self.el_cb = QComboBox()
-        self._el_keys = list(self.cur_theme["elements"].keys())
+        self._ensure_extra_elements()
+        self._el_keys = [k for k in LEFT_EL_KEYS if k in self.cur_theme["elements"]]
         self.el_cb.addItems([self.cur_theme["elements"][k]["label"] for k in self._el_keys])
         self.el_cb.setFixedWidth(165)
         self.el_cb.currentIndexChanged.connect(self._on_el_combo_changed)
         self.el_vis_chk = QCheckBox("Visible"); self.el_vis_chk.setChecked(True); self.el_vis_chk.toggled.connect(self._on_el_vis_toggled)
-        el_r1.addWidget(ell); el_r1.addWidget(self.el_cb); el_r1.addStretch(1); el_r1.addWidget(self.el_vis_chk); ctrl.addLayout(el_r1)
+        brl = QLabel("Brightness"); brl.setStyleSheet("font-size:12px;color:#cbd5e1;background:transparent")
+        cur_br = int(self.suite.state.get("h2_lcd_brightness", 85)) if int(self.cur_theme.get("size", 480)) >= 480 else int(self.suite.state.get("tl_lcd_brightness", 85))
+        self.ts_br_sl = QSlider(Qt.Orientation.Horizontal); self.ts_br_sl.setRange(0, 100); self.ts_br_sl.setValue(cur_br)
+        self.ts_br_lbl = QLabel(f"{cur_br}%"); self.ts_br_lbl.setFixedWidth(36); self.ts_br_lbl.setStyleSheet("font-size:12px;font-weight:bold;color:#38bdf8;background:transparent")
+        self.ts_br_sl.valueChanged.connect(self._on_studio_brightness)
+        el_r1.addWidget(ell); el_r1.addWidget(self.el_cb); el_r1.addSpacing(8); el_r1.addWidget(self.el_vis_chk); el_r1.addSpacing(12); el_r1.addWidget(brl); el_r1.addWidget(self.ts_br_sl, 1); el_r1.addWidget(self.ts_br_lbl); ctrl.addLayout(el_r1)
 
         el_r2 = QHBoxLayout()
         txl = QLabel("Text"); txl.setFixedWidth(78); txl.setStyleSheet("font-size:12px;color:#cbd5e1;background:transparent")
@@ -543,7 +853,7 @@ class ThemeDesignerWidget(QWidget):
         btn.setStyleSheet(f"QPushButton{{background:{hx};color:{fg};border:1px solid #94a3b8;border-radius:6px;padding:6px 10px;font-weight:bold}}QPushButton:hover{{border-color:#38bdf8}}")
 
     def _sync_theme_color_btns(self):
-        defaults = {"bg_color1": (15, 23, 42), "bg_color2": (30, 41, 59), "ring_left_color": (0, 180, 255), "ring_right_color": (168, 85, 247)}
+        defaults = {"bg_color1": (15, 23, 42), "bg_color2": (30, 41, 59), "ring_left_color": (0, 180, 255), "ring_right_color": (168, 85, 247), "tick_color": (125, 211, 252), "needle_color": (56, 189, 248), "needle_center_color": (56, 189, 248), "peg_color": (56, 189, 248)}
         for fld, btn in getattr(self, "_theme_col_btns", {}).items():
             self._tint_btn(btn, self.cur_theme.get(fld, defaults[fld]))
         if hasattr(self, "img_b"):
@@ -565,20 +875,46 @@ class ThemeDesignerWidget(QWidget):
         new_sz, old_sz = (480 if idx == 0 else 400), int(self.cur_theme.get("size", 480))
         if new_sz != old_sz:
             self.cur_theme = self._scaled_copy(new_sz)
-            self.canvas.set_theme(self.cur_theme); self._sync_theme_color_btns(); self._sync_el_controls(self.canvas.selected_key); self._persist_draft()
+            self.canvas.preview_brightness = int(self.ts_br_sl.value()) if hasattr(self, "ts_br_sl") else int(self.cur_theme.get("_preview_brightness", 85)); self.canvas.set_theme(self.cur_theme); self._sync_theme_color_btns(); self._sync_el_controls(self.canvas.selected_key); self._persist_draft()
 
     def _on_template_selected(self, name: str):
         if name in BUILTIN_TEMPLATES:
-            self.cur_theme = BUILTIN_TEMPLATES[name](480 if self.screen_cb.currentIndex() == 0 else 400)
-            self.canvas.set_theme(self.cur_theme); self._sync_theme_color_btns(); self._sync_el_controls(self.canvas.selected_key); self._persist_draft()
+            sz_now = 480 if self.screen_cb.currentIndex() == 0 else 400
+            self.cur_theme = BUILTIN_TEMPLATES[name](sz_now)
+            self.shape_cb.blockSignals(True)
+            self.shape_cb.setCurrentIndex(1 if self.cur_theme.get("canvas_shape", "square") == "square" else 0)
+            self.shape_cb.blockSignals(False)
+        if hasattr(self, "ts_br_sl"):
+            br_v = int(self.suite.state.get("h2_lcd_brightness", 85)) if int(self.cur_theme.get("size", 480)) >= 480 else int(self.suite.state.get("tl_lcd_brightness", 85))
+            self.cur_theme["_preview_brightness"] = br_v
+            self.ts_br_sl.blockSignals(True); self.ts_br_sl.setValue(br_v); self.ts_br_sl.blockSignals(False)
+            self.ts_br_lbl.setText(f"{br_v}%")
+            self.tk_lbl.setText(f"H:{int(self.cur_theme.get('tick_len', 12))}"); self.tk_w_lbl.setText(f"W:{int(self.cur_theme.get('tick_width', 3))}")
+            if hasattr(self, "clk_mode_cb"):
+                _cm_now = self.cur_theme.get("clock_mode", "12h_both")
+                self.clk_mode_cb.blockSignals(True)
+                self.clk_mode_cb.setCurrentIndex(next((i for i, x in enumerate(self._clk_modes) if x[1] == _cm_now), 0))
+                self.clk_mode_cb.blockSignals(False)
+            self.canvas.preview_brightness = int(self.ts_br_sl.value()) if hasattr(self, "ts_br_sl") else int(self.cur_theme.get("_preview_brightness", 85)); self.canvas.set_theme(self.cur_theme); self._sync_theme_color_btns(); self._sync_el_controls(self.canvas.selected_key); self._persist_draft()
 
     def _on_bg_mode_changed(self, idx: int):
         self.cur_theme["bg_mode"] = ("solid", "gradient", "image")[idx]; self._sync_theme_color_btns(); self.canvas.update(); self._persist_draft()
 
     def _pick_theme_color(self, field: str):
-        col = QColorDialog.getColor(QColor(*self.cur_theme.get(field, [15, 23, 42])), self, f"Pick {field}")
+        ic = QColor(*self.cur_theme.get(field, [15, 23, 42])); QColorDialog.setCustomColor(0, ic); col = QColorDialog.getColor(ic, self, f"Pick {field}", QColorDialog.ColorDialogOption.DontUseNativeDialog)
         if col.isValid():
             self.cur_theme[field] = [col.red(), col.green(), col.blue()]; self._sync_theme_color_btns(); self.canvas.update(); self._persist_draft()
+
+    def _on_watch_dial_selected(self, idx: int):
+        if 0 <= idx < len(self._watch_dials):
+            _, path = self._watch_dials[idx]
+            if not path:
+                self.cur_theme["bg_image"] = ""; self.cur_theme["bg_mode"] = "solid"; self.bg_mode_cb.setCurrentIndex(0)
+            else:
+                self.cur_theme["bg_image"] = path; self.cur_theme["bg_mode"] = "image"; self.bg_mode_cb.setCurrentIndex(2)
+                self.cur_theme["ring_style"] = "analog_clock_hands_only"; self.cur_theme["show_dividers"] = False
+                for el in self.cur_theme.get("elements", {}).values(): el["visible"] = False
+            self._sync_theme_color_btns(); self.canvas.update(); self._persist_draft()
 
     def _pick_bg_image(self):
         fn, _ = QFileDialog.getOpenFileName(self, "Select Wallpaper Image", str(pathlib.Path.home()), "Images (*.png *.jpg *.jpeg *.webp)")
@@ -586,7 +922,72 @@ class ThemeDesignerWidget(QWidget):
             self.cur_theme["bg_image"] = fn; self.cur_theme["bg_mode"] = "image"; self.bg_mode_cb.setCurrentIndex(2); self._sync_theme_color_btns(); self.canvas.update(); self._persist_draft()
 
     def _on_ring_changed(self, idx: int):
-        self.cur_theme["ring_style"] = ("dual_arcs", "full_ring", "minimal_ticks", "none")[idx]; self.canvas.update(); self._persist_draft()
+        self.cur_theme["ring_style"] = ("dual_arcs", "full_ring", "minimal_ticks", "none", "tach_needle", "speedo_needle", "analog_clock_dark", "analog_clock_chrono", "analog_clock_skeleton")[idx]; self.canvas.update(); self._persist_draft()
+
+    def _step_tick_dim(self, key: str, delta: int, lo: int, hi: int):
+        default_v = 12 if key == "tick_len" else 3
+        nxt = max(lo, min(hi, int(self.cur_theme.get(key, default_v)) + delta))
+        self.cur_theme[key] = nxt
+        self.tk_lbl.setText(f"H:{int(self.cur_theme.get('tick_len', 12))}")
+        self.tk_w_lbl.setText(f"W:{int(self.cur_theme.get('tick_width', 3))}")
+        self.canvas.update(); self._persist_draft()
+
+    def _refresh_needle_step_labels(self):
+        tgt = getattr(self, "_needle_edit_target", "hand")
+        is_c, is_p = (tgt == "center"), (tgt == "peg")
+        self.nd_l_lbl.setText(f"PR:{int(self.cur_theme.get('peg_ring_w', 3))}" if is_p else f"{'CL' if is_c else 'L'}:{int(self.cur_theme.get('center_len' if is_c else 'needle_len', 85))}%")
+        self.nd_w_lbl.setText(f"PW:{int(self.cur_theme.get('peg_size', 12))}" if is_p else f"{'CW' if is_c else 'W'}:{int(self.cur_theme.get('center_width' if is_c else 'needle_width', 2 if is_c else 5))}")
+        self.nd_n_lbl.setText(f"#{int(self.cur_theme.get('dial_num_size', 20))}")
+
+    def _step_needle_dim(self, key: str, delta: int, lo: int, hi: int):
+        tgt = getattr(self, "_needle_edit_target", "hand")
+        if tgt == "center" and key == "needle_len": key, lo, hi = "center_len", 20, 105
+        elif tgt == "center" and key == "needle_width": key, lo, hi = "center_width", 1, 10
+        elif tgt == "peg" and key == "needle_len": key, lo, hi = "peg_ring_w", 1, 12
+        elif tgt == "peg" and key == "needle_width": key, lo, hi = "peg_size", 4, 42
+        defs = {"needle_len": 85, "needle_width": 5, "dial_num_size": 20, "center_len": 85, "center_width": 2, "peg_size": 12, "peg_ring_w": 3}
+        self.cur_theme[key] = max(lo, min(hi, int(self.cur_theme.get(key, defs[key])) + delta))
+        self._refresh_needle_step_labels(); self.canvas.update(); self._persist_draft()
+
+    def _step_peg_size(self, delta: int):
+        nxt = max(4, min(42, int(self.cur_theme.get("peg_size", 12)) + delta))
+        self.cur_theme["peg_size"] = nxt
+        self.pg_lbl.setText(f"P:{nxt}")
+        self.canvas.update(); self._persist_draft()
+
+    def _pick_needle_peg_color(self):
+        self._needle_edit_target = "peg"; self._refresh_needle_step_labels()
+        cur = self.cur_theme.get("peg_color") or self.cur_theme.get("needle_color", [56, 189, 248])
+        ic = QColor(*cur); QColorDialog.setCustomColor(0, ic)
+        col = QColorDialog.getColor(ic, self, "Pick Center Pivot Peg Color", QColorDialog.ColorDialogOption.DontUseNativeDialog)
+        if col.isValid(): self.cur_theme["peg_color"] = [col.red(), col.green(), col.blue()]; self._sync_theme_color_btns(); self.canvas.update(); self._persist_draft()
+
+    def _pick_needle_color(self):
+        self._needle_edit_target = "hand"; self._refresh_needle_step_labels()
+        cur = self.cur_theme.get("needle_color") or self.cur_theme.get("tick_color", [56, 189, 248])
+        ic = QColor(*cur); QColorDialog.setCustomColor(0, ic)
+        col = QColorDialog.getColor(ic, self, "Pick Needle / Clock Hand Color", QColorDialog.ColorDialogOption.DontUseNativeDialog)
+        if col.isValid(): self.cur_theme["needle_color"] = [col.red(), col.green(), col.blue()]; self._sync_theme_color_btns(); self.canvas.update(); self._persist_draft()
+
+    def _pick_needle_center_color(self):
+        self._needle_edit_target = "center"; self._refresh_needle_step_labels()
+        cur = self.cur_theme.get("needle_center_color", [56, 189, 248])
+        ic = QColor(*cur); QColorDialog.setCustomColor(0, ic)
+        col = QColorDialog.getColor(ic, self, "Pick Needle Center Inlay Color", QColorDialog.ColorDialogOption.DontUseNativeDialog)
+        if col.isValid(): self.cur_theme["needle_center_color"] = [col.red(), col.green(), col.blue()]; self._sync_theme_color_btns(); self.canvas.update(); self._persist_draft()
+
+    def _pick_tick_color(self):
+        cur = self.cur_theme.get("tick_color") or self.cur_theme.get("ring_left_color", [125, 211, 252])
+        ic = QColor(*cur); QColorDialog.setCustomColor(0, ic)
+        col = QColorDialog.getColor(ic, self, "Pick Minimal Ticks Color", QColorDialog.ColorDialogOption.DontUseNativeDialog)
+        if col.isValid():
+            self.cur_theme["tick_color"] = [col.red(), col.green(), col.blue()]
+            self._sync_theme_color_btns(); self.canvas.update(); self._persist_draft()
+
+    def _on_clock_mode_changed(self, idx: int):
+        if 0 <= idx < len(self._clk_modes):
+            self.cur_theme["clock_mode"] = self._clk_modes[idx][1]
+            self.canvas.update(); self._persist_draft()
 
     def _on_div_toggled(self, chk: bool):
         self.cur_theme["show_dividers"] = bool(chk); self.canvas.update(); self._persist_draft()
@@ -599,7 +1000,10 @@ class ThemeDesignerWidget(QWidget):
     def _on_el_combo_changed(self, idx: int):
         if 0 <= idx < len(self._el_keys):
             self._ensure_extra_elements()
-            self.canvas.selected_key = self._el_keys[idx]; self.canvas.update(); self._sync_el_controls(self.canvas.selected_key)
+            k = self._el_keys[idx]
+            if k in ("cpu_load", "gpu_load", "gpu_edge", "gpu_junc", "ssd1_temp", "ssd2_temp", "ssd3_temp", "ssd4_temp", "uptime"):
+                self.cur_theme["elements"][k]["visible"] = True
+            self.canvas.selected_key = k; self.canvas.update(); self._sync_el_controls(k); self._persist_draft()
     def _on_extra_combo_changed(self, idx: int):
         avail = [k for k in EXTRA_TELEM_KEYS if k in default_theme(480)["elements"]]
         if 0 <= idx < len(avail):
@@ -627,6 +1031,23 @@ class ThemeDesignerWidget(QWidget):
         if hasattr(self, "el_pos_lbl"):
             self.el_pos_lbl.setText(f"{int(el.get('x', 0))}, {int(el.get('y', 0))}")
 
+    def _on_studio_brightness(self, val: int):
+        v = max(0, min(100, int(val)))
+        self.ts_br_lbl.setText(f"{v}%")
+        self.cur_theme["_preview_brightness"] = v
+        self.canvas.preview_brightness = v
+        self.canvas.repaint()
+        if int(self.cur_theme.get("size", 480)) >= 480:
+            if hasattr(self.suite, "h2_br_sl"):
+                self.suite.h2_br_sl.setValue(v)
+            elif hasattr(self.suite, "on_h2_brightness"):
+                self.suite.on_h2_brightness(v)
+        else:
+            if hasattr(self.suite, "tl_br_sl"):
+                self.suite.tl_br_sl.setValue(v)
+            elif hasattr(self.suite, "on_tl_brightness"):
+                self.suite.on_tl_brightness(v)
+
     def _on_el_vis_toggled(self, chk: bool):
         k = self.canvas.selected_key
         if k in self.cur_theme["elements"]: self.cur_theme["elements"][k]["visible"] = bool(chk); self.canvas.update(); self._persist_draft()
@@ -638,7 +1059,7 @@ class ThemeDesignerWidget(QWidget):
     def _pick_el_color(self):
         k = self.canvas.selected_key
         if k in self.cur_theme["elements"]:
-            col = QColorDialog.getColor(QColor(*self.cur_theme["elements"][k].get("color", [248, 250, 252])), self, "Pick Text Color")
+            ic = QColor(*self.cur_theme["elements"][k].get("color", [248, 250, 252])); QColorDialog.setCustomColor(0, ic); col = QColorDialog.getColor(ic, self, "Pick Text Color", QColorDialog.ColorDialogOption.DontUseNativeDialog)
             if col.isValid(): self.cur_theme["elements"][k]["color"] = [col.red(), col.green(), col.blue()]; self._tint_btn(self.el_col_btn, self.cur_theme["elements"][k]["color"]); self.canvas.update(); self._persist_draft()
 
     def _nudge_selected_el(self, dx: int, dy: int):
@@ -675,7 +1096,7 @@ class ThemeDesignerWidget(QWidget):
         if fp.exists():
             self.cur_theme = json.loads(fp.read_text())
             self.screen_cb.blockSignals(True); self.screen_cb.setCurrentIndex(0 if int(self.cur_theme.get("size", 480)) == 480 else 1); self.screen_cb.blockSignals(False); self.shape_cb.blockSignals(True); self.shape_cb.setCurrentIndex(1 if self.cur_theme.get("canvas_shape", "round") == "square" else 0); self.shape_cb.blockSignals(False)
-            self.canvas.set_theme(self.cur_theme); self._sync_theme_color_btns(); self._sync_el_controls(self.canvas.selected_key); self._persist_draft()
+            self.canvas.preview_brightness = int(self.ts_br_sl.value()) if hasattr(self, "ts_br_sl") else int(self.cur_theme.get("_preview_brightness", 85)); self.canvas.set_theme(self.cur_theme); self._sync_theme_color_btns(); self._sync_el_controls(self.canvas.selected_key); self._persist_draft()
             self.suite.show_status(f"Loaded custom theme '{fp.stem}' ✓")
 
     def _delete_selected_saved_theme(self):

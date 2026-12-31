@@ -1,3 +1,5 @@
+from gauge_needles import draw_special_gauge, GAUGE_STYLE_KEYS
+import math
 #!/usr/bin/env python3
 import datetime, glob, io, pathlib, struct, subprocess, threading, time
 import usb.core, usb.util
@@ -190,7 +192,7 @@ class TlLcdEngine:
         raise RuntimeError("Could not compress image under 101 KB")
 
     @staticmethod
-    def render_telemetry_jpg(cpu_temp: float, gpu_temp: float, pump_rpm: int, coolant_c: float = 0.0, show_coolant: bool = False, accent=(0, 180, 255), rotation: int = 0, font_pts=None, positions=None, item_colors=None, arc_mode: str = "CPU / GPU", split_rings: bool = True) -> bytes:
+    def render_telemetry_jpg(cpu_temp: float, gpu_temp: float, pump_rpm: int, coolant_c: float = 0.0, show_coolant: bool = False, accent=(0, 180, 255), rotation: int = 0, font_pts=None, positions=None, item_colors=None, arc_mode: str = "CPU / GPU", split_rings: bool = True, extra_items=None, ring_style: str = "", tick_len: int = 16, tick_width: int = 4) -> bytes:
         fp = font_pts or {}
         pos = positions or {}
         cols = item_colors or {}
@@ -227,7 +229,22 @@ class TlLcdEngine:
         pump_pct = max(0.0, min(1.0, (pump_rpm - 1500.0) / 1800.0)) if pump_rpm > 0 else 0.0; liq_pct = max(0.0, min(1.0, (coolant_c - 20.0) / 35.0)) if coolant_c > 0 else 0.0
 
         box = (12, 12, 388, 388)
-        if not split_rings:
+        r_style = ring_style or ("dual_arcs" if split_rings else "solid_ring")
+        if r_style in GAUGE_STYLE_KEYS:
+            n_pct = cpu_pct if "CPU" in arc_mode else (gpu_pct if "GPU" in arc_mode else (pump_pct if "Pump" in arc_mode else (liq_pct if "Coolant" in arc_mode else max(cpu_pct, gpu_pct))))
+            draw_special_gauge(draw, 400, r_style, pct=n_pct, tick_len=int(tick_len), tick_width=int(tick_width), needle_color=tuple(cols.get("Tick Color", c_left_ring)), ring_color=c_left_ring, label_text=arc_mode)
+        elif r_style == "minimal_ticks":
+            cx = cy = 200
+            rad = 188
+            t_l = max(4, min(48, int(tick_len)))
+            t_w = max(1, min(16, int(tick_width)))
+            c_tick = tuple(cols.get("Tick Color", c_left_ring))
+            for deg in range(0, 360, 15):
+                a = math.radians(deg)
+                x1, y1 = cx + int((rad - t_l) * math.cos(a)), cy + int((rad - t_l) * math.sin(a))
+                x2, y2 = cx + int(rad * math.cos(a)), cy + int(rad * math.sin(a))
+                draw.line((x1, y1, x2, y2), fill=c_tick, width=t_w)
+        elif not split_rings:
             draw.ellipse(box, outline=(28, 38, 54), width=16)
             if arc_mode == "CPU Temp":
                 s_pct = cpu_pct
@@ -280,6 +297,9 @@ class TlLcdEngine:
         now_s = datetime.datetime.now().strftime("%I:%M %p")
         draw.text((int(x_clk), int(y_clk)), now_s, fill=c_clk, font=_f(pt_clk), anchor="mm")
         if show_coolant: draw.text((int(x_liq), int(y_liq)), f"LIQ {coolant_c:.0f}°" if coolant_c > 0 else "LIQ --", fill=c_liq, font=_f(pt_liq), anchor="mm")
+        for lbl_k, val_txt, def_xy, def_col in (extra_items or ()):
+            ex_x, ex_y = pos.get(lbl_k, def_xy)
+            draw.text((int(ex_x), int(ex_y)), str(val_txt), fill=tuple(cols.get(lbl_k, def_col)), font=_f(int(fp.get(lbl_k, 16))), anchor="mm")
         if rotation:
             img = img.rotate(-rotation, expand=False)
         buf = io.BytesIO()

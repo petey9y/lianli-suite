@@ -1,4 +1,6 @@
-from theme_designer import ThemeDesignerWidget, render_custom_theme_jpg
+import io
+from PIL import Image, ImageEnhance
+from theme_designer import ThemeDesignerWidget, render_custom_theme_jpg, _get_extra_telemetry
 import shutil
 from PyQt6.QtGui import QCursor
 #!/usr/bin/env python3
@@ -17,6 +19,7 @@ from h2_lcd_engine import HydroShift2LcdEngine
 from wayland_mirror import WaylandDesktopMirror
 from red_back_renderer import RedBackThemeRenderer
 from curve_widget import CurveGraphWidget
+from led_strip_engine import build_led_strips_tab
 
 SUITE_DIR = pathlib.Path(__file__).resolve().parent
 CONFIG_DIR = pathlib.Path.home() / ".config" / "lianli-suite"
@@ -243,10 +246,12 @@ class StandaloneSuite(QWidget):
         self.nav_btns = []
         nav_items = (
             "RGB Fan Lighting",
+            "LED Strips",
             "Fan & Pump Curves",
             "TL Rear LCD (400x400)",
             "HydroShift II LCD (480x480)",
             "LCD Theme Studio",
+            "System Monitor",
             "Settings",
             "Instruction Manual",
         )
@@ -283,6 +288,10 @@ class StandaloneSuite(QWidget):
         hdr.setAlignment(Qt.AlignmentFlag.AlignCenter)
         hdr.setStyleSheet("font-size:17px;font-weight:bold;color:#f8fafc")
         title_stack.addWidget(hdr)
+        _hwx_r = QHBoxLayout(); _hwx_r.setSpacing(4); _hwx_r.addStretch(1)
+        self.hdr_wx_lbl = QLabel("🌤️ Loading weather..."); self.hdr_wx_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter); self.hdr_wx_lbl.setStyleSheet("font-size:11px;font-weight:bold;color:#fde047;background:#0f172a;border:1px solid #334155;border-radius:6px;padding:1px 10px")
+        _hwx_b = QPushButton("↻"); _hwx_b.setFixedSize(20, 20); _hwx_b.setToolTip("Refresh Weather"); _hwx_b.setStyleSheet("font-size:11px;font-weight:bold;padding:0px;border:1px solid #334155;border-radius:5px;background:#0f172a;color:#94a3b8"); _hwx_b.clicked.connect(self._refresh_sysmon_weather)
+        _hwx_r.addWidget(self.hdr_wx_lbl); _hwx_r.addWidget(_hwx_b); _hwx_r.addStretch(1); title_stack.addLayout(_hwx_r)
         self.live = QLabel("CPU: -- | GPU: -- | Pump: -- | Devs: --")
         self.live.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.live.setStyleSheet("color:#38bdf8;font-size:12px;font-weight:bold")
@@ -338,10 +347,12 @@ class StandaloneSuite(QWidget):
         self.pages = [
             self._build_welcome_page(),
             self._build_lighting_page(),
+            build_led_strips_tab(self),
             self._build_curves_page(),
             self._build_tl_lcd_page(),
             self._build_h2_lcd_page(),
             self._build_theme_designer_page(),
+            self._build_sysmon_page(),
             self._build_settings_page(),
             self._build_manual_page(),
         ]
@@ -438,7 +449,7 @@ class StandaloneSuite(QWidget):
         hint.setWordWrap(True)
         hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
         hint.setStyleSheet("font-size:12px;color:#94a3b8;margin-top:12px;border:none;background:transparent")
-        lic_home = QLabel("Copyright © 2026 Gary Costigan • MIT License")
+        lic_home = QLabel("Copyright © 2026 Gary Costigan • GPL-3.0 License")
         lic_home.setAlignment(Qt.AlignmentFlag.AlignCenter)
         lic_home.setStyleSheet("font-size:12px;font-weight:bold;color:#cbd5e1;margin-top:2px;border:none;background:transparent")
         cl.addWidget(title)
@@ -1091,7 +1102,7 @@ class StandaloneSuite(QWidget):
         fan_num = self.pf_fan_cb.currentIndex() + 1
         entry = self._get_per_fan_entry(fan_num)
         cur = QColor(*entry.get(zone, [0, 180, 255]))
-        col = QColorDialog.getColor(cur, self, f"Fan {fan_num} — {zone} Color")
+        col = QColorDialog.getColor(cur, self, f"Fan {fan_num} — {zone} Color", options=QColorDialog.ColorDialogOption.DontUseNativeDialog)
         if not col.isValid():
             return
         entry[zone] = [col.red(), col.green(), col.blue()]
@@ -1270,6 +1281,8 @@ class StandaloneSuite(QWidget):
             r.addWidget(tl); r.addWidget(sl); r.addWidget(pl); self.sliders_box.addLayout(r)
             self.tlbls.append(tl); self.sliders.append(sl); self.plbls.append(pl)
 
+    def _save_strip_state(self):
+        save_state(self.state)
     def _build_curves_page(self) -> QWidget:
         pg = QWidget(); lay = QVBoxLayout(pg); lay.setContentsMargins(0, 0, 0, 0)
         rb_box = QGroupBox(""); rb_box.setStyleSheet("QGroupBox{padding-top:8px;margin-top:0px}"); rbl = QVBoxLayout(rb_box)
@@ -1436,18 +1449,19 @@ class StandaloneSuite(QWidget):
         r2 = QHBoxLayout()
         bl = QLabel("Brightness"); bl.setFixedWidth(70); bl.setStyleSheet("font-size:12px;color:#cbd5e1;background:transparent")
         self.lcd_br_sl = QSlider(Qt.Orientation.Horizontal)
-        self.lcd_br_sl.setRange(0, 100)
+        self.lcd_br_sl.setRange(0, 100); self.lcd_br_sl.setFixedWidth(280)
         cur_br = int(self.state.get("tl_lcd_brightness", 80))
         self.lcd_br_sl.setValue(cur_br)
         self.lcd_br_lbl = QLabel(f"{cur_br}%"); self.lcd_br_lbl.setFixedWidth(40); self.lcd_br_lbl.setStyleSheet("font-size:12px;background:transparent")
         self.lcd_br_sl.valueChanged.connect(self.on_lcd_brightness)
-        r2.addWidget(bl); r2.addWidget(self.lcd_br_sl); r2.addWidget(self.lcd_br_lbl)
+        r2.addWidget(bl); r2.addWidget(self.lcd_br_sl); r2.addWidget(self.lcd_br_lbl); r2.addStretch(1)
         lcd_v.addLayout(r2)
 
         r_rings = QHBoxLayout()
         self.ring_style_cb = QComboBox()
-        self.ring_style_cb.addItems(("Split Half-Rings", "Single Solid Ring"))
-        self.ring_style_cb.setCurrentIndex(0 if self.state.get("tl_lcd_split_rings", True) else 1)
+        self.ring_style_cb.addItems(("Split Half-Rings", "Single Solid Ring", "Minimal Ticks", "Tachometer Needle", "Speedometer Needle", "Analog Clock (Obsidian)", "Analog Clock (Chrono)", "Analog Clock (Skeleton)"))
+        tl_rs = self.state.get("tl_lcd_ring_style", "dual_arcs" if self.state.get("tl_lcd_split_rings", True) else "solid_ring")
+        self.ring_style_cb.setCurrentIndex({"dual_arcs": 0, "solid_ring": 1, "minimal_ticks": 2, "tach_needle": 3, "speedo_needle": 4, "analog_clock_dark": 5, "analog_clock_chrono": 6, "analog_clock_skeleton": 7}.get(tl_rs, 0))
         self.ring_style_cb.currentIndexChanged.connect(self.on_ring_style_changed)
 
         self.arc_mode_cb = QComboBox()
@@ -1489,9 +1503,33 @@ class StandaloneSuite(QWidget):
         r_ring_cols.addWidget(self.cpu_ring_btn)
         r_ring_cols.addWidget(self.gpu_ring_btn)
         lcd_v.addLayout(r_ring_cols)
+
+        r_tl_tk = QHBoxLayout()
+        self.tl_tk_l_min = QPushButton("-"); self.tl_tk_l_min.setFixedSize(30, 28); self.tl_tk_l_min.setStyleSheet("font-size:15px;font-weight:bold;padding:0px"); self.tl_tk_l_min.clicked.connect(lambda: self.step_tl_tick_dim("tl_lcd_tick_len", -2, 4, 48))
+        self.tl_tk_lbl = QLabel(f"H:{int(self.state.get('tl_lcd_tick_len', 16))}"); self.tl_tk_lbl.setFixedSize(42, 26); self.tl_tk_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter); self.tl_tk_lbl.setStyleSheet("font-size:11px;font-weight:bold;color:#38bdf8")
+        self.tl_tk_l_pls = QPushButton("+"); self.tl_tk_l_pls.setFixedSize(30, 28); self.tl_tk_l_pls.setStyleSheet("font-size:15px;font-weight:bold;padding:0px"); self.tl_tk_l_pls.clicked.connect(lambda: self.step_tl_tick_dim("tl_lcd_tick_len", 2, 4, 48))
+        self.tl_tk_h_box = QFrame(); self.tl_tk_h_box.setStyleSheet("QFrame{border:1px solid #94a3b8;border-radius:6px;background:#0f172a}QLabel{border:none;background:transparent}QPushButton{border:none;background:transparent;color:#f8fafc}QPushButton:hover{background:#1e293b}")
+        _tl_hl = QHBoxLayout(self.tl_tk_h_box); _tl_hl.setContentsMargins(2, 1, 2, 1); _tl_hl.setSpacing(2)
+        for _w in (self.tl_tk_l_min, self.tl_tk_lbl, self.tl_tk_l_pls): _tl_hl.addWidget(_w)
+
+        self.tl_tk_w_min = QPushButton("-"); self.tl_tk_w_min.setFixedSize(30, 28); self.tl_tk_w_min.setStyleSheet("font-size:15px;font-weight:bold;padding:0px"); self.tl_tk_w_min.clicked.connect(lambda: self.step_tl_tick_dim("tl_lcd_tick_width", -1, 1, 16))
+        self.tl_tk_w_lbl = QLabel(f"W:{int(self.state.get('tl_lcd_tick_width', 4))}"); self.tl_tk_w_lbl.setFixedSize(40, 26); self.tl_tk_w_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter); self.tl_tk_w_lbl.setStyleSheet("font-size:11px;font-weight:bold;color:#38bdf8")
+        self.tl_tk_w_pls = QPushButton("+"); self.tl_tk_w_pls.setFixedSize(30, 28); self.tl_tk_w_pls.setStyleSheet("font-size:15px;font-weight:bold;padding:0px"); self.tl_tk_w_pls.clicked.connect(lambda: self.step_tl_tick_dim("tl_lcd_tick_width", 1, 1, 16))
+        self.tl_tk_w_box = QFrame(); self.tl_tk_w_box.setStyleSheet("QFrame{border:1px solid #94a3b8;border-radius:6px;background:#0f172a}QLabel{border:none;background:transparent}QPushButton{border:none;background:transparent;color:#f8fafc}QPushButton:hover{background:#1e293b}")
+        _tl_wl = QHBoxLayout(self.tl_tk_w_box); _tl_wl.setContentsMargins(2, 1, 2, 1); _tl_wl.setSpacing(2)
+        for _w in (self.tl_tk_w_min, self.tl_tk_w_lbl, self.tl_tk_w_pls): _tl_wl.addWidget(_w)
+
+        trc2, tgc2, tbc2 = cols_init.get("Tick Color", [125, 211, 252])
+        thx2 = f"#{trc2:02x}{tgc2:02x}{tbc2:02x}".upper()
+        self.tl_tk_col_btn = QPushButton(f"Tick {thx2}")
+        self.tl_tk_col_btn.setFixedWidth(138)
+        self.tl_tk_col_btn.setStyleSheet(f"background:{thx2};color:{'#000' if (trc2+tgc2+tbc2)>380 else '#fff'};font-weight:bold")
+        self.tl_tk_col_btn.clicked.connect(lambda: self.pick_ring_color("Tick Color", self.tl_tk_col_btn, "Tick"))
+        r_tl_tk.addWidget(self.tl_tk_h_box); r_tl_tk.addSpacing(6); r_tl_tk.addWidget(self.tl_tk_w_box); r_tl_tk.addSpacing(6); r_tl_tk.addWidget(self.tl_tk_col_btn); r_tl_tk.addStretch(1)
+        lcd_v.addLayout(r_tl_tk)
         r3 = QHBoxLayout()
         self.lcd_font_target = QComboBox()
-        self.lcd_font_target.addItems(("CPU Label", "CPU Temp", "GPU Label", "GPU Temp", "Pump RPM", "Clock", "Coolant"))
+        self.lcd_font_target.setFixedWidth(118); self.lcd_font_target.addItems(["CPU Label", "CPU Temp", "CPU Load %", "GPU Label", "GPU Temp", "GPU Edge", "GPU Junc", "GPU Load %", "Pump RPM", "Clock", "Coolant", "SSD 1 °C", "SSD 2 °C", "SSD 3 °C", "SSD 4 °C", "Uptime"])
         self.lcd_font_target.currentTextChanged.connect(self.on_lcd_font_target_changed)
 
         fonts_map = self.state.setdefault("tl_lcd_fonts", {"CPU Label": 22, "CPU Temp": 68, "GPU Label": 22, "GPU Temp": 68, "Pump RPM": 30, "Clock": 24})
@@ -1518,9 +1556,11 @@ class StandaloneSuite(QWidget):
         self.lcd_acc_btn.setStyleSheet(f"background:{hxa};color:{'#000' if (ra+ga+ba)>380 else '#fff'}")
         self.lcd_acc_btn.clicked.connect(self.pick_lcd_accent)
 
-        r3.addWidget(self.lcd_font_target)
-        r3.addStretch()
-        r3.addWidget(self.pt_minus_btn)
+        self.tl_extra_top_cb = QComboBox(); self.tl_extra_top_cb.setFixedWidth(124); self.tl_extra_top_cb.addItems(["None (Off)", "Coolant Temp", "CPU Freq", "GPU Freq", "RAM Used", "RAM Avail", "MB RAM Freq", "RAM MB °C", "VRAM Used", "VRAM Freq", "VRAM °C", "CPU Watts", "GPU Watts", "Swap Used"])
+        tl_saved_ex = self._fan_lcd_cfg(0).get("extra_items", [])
+        if tl_saved_ex and tl_saved_ex[0] in ["None (Off)", "Coolant Temp", "CPU Freq", "GPU Freq", "RAM Used", "RAM Avail", "MB RAM Freq", "RAM MB °C", "VRAM Used", "VRAM Freq", "VRAM °C", "CPU Watts", "GPU Watts", "Swap Used"]: self.tl_extra_top_cb.setCurrentText(tl_saved_ex[0])
+        self.tl_extra_top_cb.currentTextChanged.connect(self.on_tl_extra_target_changed)
+        r3.addWidget(self.lcd_font_target); r3.addSpacing(16); r3.addWidget(self.tl_extra_top_cb); r3.addSpacing(12); r3.addWidget(self.pt_minus_btn)
         r3.addWidget(self.pt_val_lbl)
         r3.addWidget(self.pt_plus_btn)
         r3.addStretch()
@@ -1529,7 +1569,7 @@ class StandaloneSuite(QWidget):
 
         r4 = QHBoxLayout()
         self.lcd_pos_target = QComboBox()
-        self.lcd_pos_target.addItems(("CPU Label", "CPU Temp", "GPU Label", "GPU Temp", "Pump RPM", "Clock", "Coolant"))
+        self.lcd_pos_target.setFixedWidth(118); self.lcd_pos_target.addItems(["CPU Label", "CPU Temp", "CPU Load %", "GPU Label", "GPU Temp", "GPU Edge", "GPU Junc", "GPU Load %", "Pump RPM", "Clock", "Coolant", "SSD 1 °C", "SSD 2 °C", "SSD 3 °C", "SSD 4 °C", "Uptime"])
         self.lcd_pos_target.currentTextChanged.connect(self.on_lcd_pos_target_changed)
 
         self.pos_left_btn = QPushButton("◀")
@@ -1561,9 +1601,10 @@ class StandaloneSuite(QWidget):
         rst_btn.setStyleSheet("background:#1e293b;color:#94a3b8;font-size:11px;border:1px solid #334155;padding:5px 8px")
         rst_btn.clicked.connect(self.reset_lcd_positions)
 
-        r4.addWidget(self.lcd_pos_target)
-        r4.addStretch()
-        r4.addWidget(self.pos_left_btn)
+        self.tl_extra_bot_cb = QComboBox(); self.tl_extra_bot_cb.setFixedWidth(124); self.tl_extra_bot_cb.addItems(["None (Off)", "Coolant Temp", "CPU Freq", "GPU Freq", "RAM Used", "RAM Avail", "MB RAM Freq", "RAM MB °C", "VRAM Used", "VRAM Freq", "VRAM °C", "CPU Watts", "GPU Watts", "Swap Used"])
+        if len(tl_saved_ex) > 1 and tl_saved_ex[1] in ["None (Off)", "Coolant Temp", "CPU Freq", "GPU Freq", "RAM Used", "RAM Avail", "MB RAM Freq", "RAM MB °C", "VRAM Used", "VRAM Freq", "VRAM °C", "CPU Watts", "GPU Watts", "Swap Used"]: self.tl_extra_bot_cb.setCurrentText(tl_saved_ex[1])
+        self.tl_extra_bot_cb.currentTextChanged.connect(self.on_tl_extra_target_changed)
+        r4.addWidget(self.lcd_pos_target); r4.addSpacing(16); r4.addWidget(self.tl_extra_bot_cb); r4.addSpacing(12); r4.addWidget(self.pos_left_btn)
         r4.addWidget(self.pos_right_btn)
         r4.addWidget(self.pos_up_btn)
         r4.addWidget(self.pos_down_btn)
@@ -1622,7 +1663,15 @@ class StandaloneSuite(QWidget):
                 "• <b>Feedback & Testing:</b> Use the controls below with your specific hardware setup in mind, and always verify fan/pump RPM behavior after changing curves."
             ),
             (
-                "1. Desktop Mode (480×480 Live Desktop Mirror)",
+                "1. Motherboard Sensor Driver (Nuvoton NCT6687D)",
+                "#c084fc",
+                "• <b>Why It Matters:</b> Many newer AMD AM5 (B650/X670/X870) and Intel (Z690/Z790/Z890) motherboards use the <b>Nuvoton NCT6687-R</b> Super-I/O sensor chip, which requires the out-of-tree <code>nct6687d</code> kernel module so Linux exposes motherboard fan headers and <code>CPU Vcore</code>.<br>"
+                "• <b>Arch / Garuda / CachyOS Install:</b> Run <code>paru -S nct6687d-dkms</code> (or <code>yay -S nct6687d-dkms</code>), load it immediately with <code>sudo modprobe nct6687</code>, and persist it across reboots with <code>echo nct6687 | sudo tee /etc/modules-load.d/nct6687.conf</code>.<br>"
+                "• <b>Ubuntu / Debian / Fedora Install:</b> Build via DKMS from the <code>Fred78290/nct6687d</code> repository on GitHub (<code>sudo make dkms/install &amp;&amp; sudo modprobe nct6687</code>).<br>"
+                "• <b>What It Unlocks:</b> Enables live <b>Motherboard Pump Header</b>, <b>CPU Fan Header</b>, and <b>System Fan #1–#6</b> RPM readouts in <b>System Monitor</b>, plus live <b>CPU Vcore</b> for AMD Ryzen package wattage."
+            ),
+            (
+                "2. Desktop Mode (480×480 Live Desktop Mirror)",
                 "#a855f7",
                 "• Click the purple <b>Desktop Mode</b> button (under Bind Lock in the HydroShift II 480 LCD tab) to stream your live Linux desktop onto the 480×480 pump display.<br>"
                 "• On Wayland (GNOME), a native <b>Share Screen</b> dialog opens once so you can choose your monitor or an individual window. When active, the button turns bright purple with a green rim (<b>Desktop Mode: ON ●</b>).<br>"
@@ -1630,14 +1679,14 @@ class StandaloneSuite(QWidget):
                 "• Click <b>Desktop Mode: ON ●</b> again anytime to stop mirroring and return immediately to your live CPU + GPU telemetry gauge."
             ),
             (
-                "2. Reset 480 MCU & Reset MCU 400",
+                "3. Reset 480 MCU & Reset MCU 400",
                 "#f59e0b",
                 "• Clicking <b>Reset 480 MCU</b> closes active USB LCD handles, blanks, de-authorizes, and re-enumerates USB device <b>8-10 (1cbe:a034)</b> for 2.5 seconds (leaving your TL LCD completely untouched) via <code>pkexec</code>, and re-initializes the 480×480 display.<br>"
                 "• It is 100% safe—it acts just like unplugging and replugging the internal USB 2.0 header cable without touching firmware or flash memory.<br>"
                 "• Use <b>Reset 480 MCU</b> if the 480×480 screen ever freezes after sleep/wake.<br>• Use <b>Reset MCU 400</b> (directly below Reset 480 MCU) to auto-detect and power-cycle your TL Rear LCD (400×400) via <code>pkexec</code> without touching your 480×480 screen.<br>• <b>Hub vs. Motherboard Header Note:</b> Both buttons automatically detect their USB port by VID:PID. Ports routed through a power-switching USB hub chip (such as <b>8-8</b>) cut 5V VBUS power and trigger a full cold hardware boot logo, whereas direct unswitched motherboard root headers (such as <b>8-10</b>) keep 5V standby power on and perform a clean screen blank + USB driver re-enumeration."
             ),
             (
-                "3. Bind 480 LCD, Unbind 480 LCD & Bind Lock",
+                "4. Bind 480 LCD, Unbind 480 LCD & Bind Lock",
                 "#38bdf8",
                 "• <b>Bind 480 LCD (Green):</b> Pairs the HydroShift II wireless transceiver to your L-Wireless USB dongle (Channel 11) for wireless pump telemetry and built-in AIO themes.<br>"
                 "• <b>Unbind 480 LCD (Red):</b> Releases the AIO from RF wireless override so custom USB gauges, uploaded images, and Desktop Mode run uninterrupted.<br>"
@@ -1645,7 +1694,7 @@ class StandaloneSuite(QWidget):
                 "• <b>Beacon Status:</b> Shows live RF beacon reception from the AIO transceiver (<i>Beacon: Active</i> when transmitting, or <i>No Beacon</i> if the wireless transceiver is offline)."
             ),
             (
-                "4. CPU Temp / RPM Graph Curve & Fan Calibration",
+                "5. CPU Temp / RPM Graph Curve & Fan Calibration",
                 "#22c55e",
                 "• Select any individual fan rack or the AIO pump from the dropdown, then drag any node directly on the graph or adjust the synchronized sliders below.<br>"
                 "• Click <b>Identify Fan</b> (to the left of <b>− Dot</b>) to light up the currently selected fan rack or AIO pump ring in solid bright blue for 4 seconds so you can visually locate which physical rack you are tuning.<br>• Use <b>+ Dot</b> (or double-click anywhere on the graph) to add up to 8 control points, and <b>− Dot</b> to remove points (minimum 3).<br>"
@@ -1653,7 +1702,7 @@ class StandaloneSuite(QWidget):
                 "• Click <b>Save &amp; Apply Speed Curve</b> to store your curve in <code>profile.json</code> and push new speeds to the fans immediately."
             ),
             (
-                "5. TL Rear LCD (400×400), RGB Zones & Boot Service",
+                "6. TL Rear LCD (400×400), RGB Zones & Boot Service",
                 "#0ea5e9",
                 "• <b>TL Rear LCD Studio:</b> Supports up to 8 daisy-chained TL LCD fans with independent telemetry gauges, custom images, rotation (0°–270°), and one-click cloning from Fan 1.<br>"
                 "• <b>RGB Fan Lighting:</b> Controls Center blades, Inner trim, and Outer side mirrors independently, plus dedicated <b>TL Rear Ring Color &amp; Brightness</b> controls.<br>"
@@ -1678,6 +1727,168 @@ class StandaloneSuite(QWidget):
         lay.addWidget(lic_lbl)
         lay.addStretch()
         return pg
+
+    def _refresh_sysmon_weather(self):
+        self._sysmon_wx_text = "🌤️ Refreshing..."
+        if hasattr(self, "_sysmon_wx_lbl"): (self._sysmon_wx_lbl.setText(self._sysmon_wx_text), self.hdr_wx_lbl.setText(self._sysmon_wx_text) if hasattr(self, "hdr_wx_lbl") else None)
+        def _f():
+            import re
+            try:
+                raw = subprocess.check_output(["curl", "-s", "-m", "5", "https://wttr.in"], stderr=subprocess.DEVNULL).decode("utf-8", "ignore")
+                plain = re.sub(r"\x1b\[[0-9;]*m", "", raw)
+                lines = [ln.strip() for ln in plain.splitlines() if ln.strip()]
+                city = lines[0].split(":", 1)[1].split(",")[0].strip() if lines and ":" in lines[0] else "Local"
+                cond = re.sub(r"^[^A-Za-z]+", "", lines[1]).strip() if len(lines) > 1 else ""
+                tm = re.search(r"([+-]?\d+(?:\(\d+\))?\s*°[FC])", plain)
+                temp = tm.group(1).replace(" ", "") if tm else ""
+                cl = cond.lower()
+                ico = "🌧️" if "rain" in cl or "shower" in cl else ("❄️" if "snow" in cl else ("⛈️" if "thunder" in cl else ("☁️" if "cloud" in cl or "overcast" in cl else ("☀️" if "sun" in cl or "clear" in cl else "🌤️"))))
+                self._sysmon_wx_text = f"{ico} {temp} {cond} • {city}".strip() if temp else "🌤️ Weather offline"
+            except Exception:
+                self._sysmon_wx_text = "🌤️ Weather offline"
+        threading.Thread(target=_f, daemon=True).start()
+
+    def _build_sysmon_page(self) -> QWidget:
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        lay.setSpacing(12)
+
+        def _make_card(title: str, accent: str, rows: list):
+            box = QGroupBox(title)
+            box.setStyleSheet(f"QGroupBox{{font-size:13px;font-weight:bold;color:{accent};border:1px solid #334155;border-radius:8px;margin-top:8px;padding-top:14px}}QGroupBox::title{{subcontrol-origin:margin;left:12px;padding:0 6px}}")
+            gl = QVBoxLayout(box)
+            gl.setSpacing(6)
+            for key, label in rows:
+                r = QHBoxLayout()
+                kl = QLabel(label)
+                kl.setStyleSheet("font-size:12px;color:#94a3b8;background:transparent")
+                vl = QLabel("--")
+                vl.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+                vl.setStyleSheet("font-size:13px;font-weight:bold;color:#f8fafc;background:transparent")
+                r.addWidget(kl)
+                r.addStretch(1)
+                r.addWidget(vl)
+                gl.addLayout(r)
+                self._sysmon_lbls[key] = vl
+            return box
+
+        self._sysmon_lbls = {}
+        top_row = QHBoxLayout()
+        top_row.setSpacing(12)
+        cpu_card = _make_card("Processor (CPU)", "#38bdf8", [
+            ("cpu_temp", "Package Temperature"),
+            ("cpu_freq", "Average Core Clock"),
+            ("cpu_load", "CPU Utilization"),
+            ("cpu_power", "CPU Package Power"),
+        ])
+        _wx_r = QHBoxLayout(); self._sysmon_wx_lbl = QLabel("🌤️ Loading weather..."); self._sysmon_wx_lbl.setStyleSheet("font-size:12px;font-weight:bold;color:#fde047;background:#0f172a;border:1px solid #334155;border-radius:6px;padding:3px 8px"); _wxr = QPushButton("↻"); _wxr.setFixedSize(24, 24); _wxr.setStyleSheet("font-size:12px;font-weight:bold;padding:0px;border:1px solid #334155;border-radius:5px;background:#0f172a;color:#94a3b8"); _wxr.clicked.connect(self._refresh_sysmon_weather); _wx_r.addWidget(self._sysmon_wx_lbl, 1); _wx_r.addWidget(_wxr); cpu_card.layout().insertLayout(0, _wx_r); top_row.addWidget(cpu_card, 1); self._refresh_sysmon_weather(); self._wx_tmr = QTimer(self); self._wx_tmr.timeout.connect(self._refresh_sysmon_weather); self._wx_tmr.start(900000); self._wx_ui_tmr = QTimer(self); self._wx_ui_tmr.timeout.connect(lambda: (self._sysmon_wx_lbl.setText(self._sysmon_wx_text), self.hdr_wx_lbl.setText(self._sysmon_wx_text)) if getattr(self, "_sysmon_wx_text", "") and self._sysmon_wx_lbl.text() != self._sysmon_wx_text else None); self._wx_ui_tmr.start(400)
+        top_row.addWidget(_make_card("Graphics (GPU)", "#c084fc", [
+            ("gpu_temp", "GPU Core Temperature"),
+            ("gpu_edge", "GPU Edge Temperature"),
+            ("gpu_junc", "GPU Junction Temperature"),
+            ("vram_temp", "GPU VRAM Temperature"),
+            ("gpu_freq", "GPU Core Clock"),
+            ("vram_freq", "GPU VRAM Clock"),
+            ("gpu_load", "GPU Utilization"),
+            ("vram_used", "Dedicated VRAM Used"),
+            ("gpu_power", "GPU Board Power"),
+        ]), 1)
+        lay.addLayout(top_row)
+
+        bot_row = QHBoxLayout()
+        bot_row.setSpacing(12)
+        bot_row.addWidget(_make_card("Memory & System", "#4ade80", [
+            ("ram_used", "System RAM Used"),
+            ("ram_avail", "System RAM Available"),
+            ("ram_freq", "Memory Speed"),
+            ("ram_clk", "Memory Clock"),
+            ("ram_temp", "DDR5 DIMM Temperature"),
+            ("ssd1_temp", "NVMe SSD 1 Temperature"),
+            ("ssd2_temp", "NVMe SSD 2 Temperature"),
+            ("ssd3_temp", "NVMe SSD 3 Temperature"),
+            ("ssd4_temp", "NVMe SSD 4 Temperature"),
+            ("ssd_temp", "NVMe SSD Temperature"),
+            ("swap_used", "Swap Used"),
+            ("uptime", "System Uptime"),
+        ]), 1)
+        bot_row.addWidget(_make_card("Lian Li Cooling & RF Hardware", "#22d3ee", [
+            ("coolant", "HydroShift II Coolant Temp"),
+            ("pump_rpm", "HydroShift II Pump Speed"),
+            ("mb_pump", "Motherboard Pump Header"),
+            ("mb_cpu_fan", "Motherboard CPU Fan Header"),
+            ("mb_sys3", "Motherboard Sys Fan #3"),
+            ("mb_sys4", "Motherboard Sys Fan #4"),
+            ("fan_racks", "Active Fan Rack RPMs"),
+            ("rf_devs", "L-Wireless Dongle & Devices"),
+        ]), 1)
+        lay.addLayout(bot_row)
+        lay.addStretch(1)
+        return w
+
+    @staticmethod
+    def _read_hwmon_fan(target_label: str) -> str:
+        for lbl_p in pathlib.Path("/sys/class/hwmon").glob("hwmon*/fan*_label"):
+            try:
+                if lbl_p.read_text().strip() == target_label:
+                    inp_p = lbl_p.with_name(lbl_p.name.replace("_label", "_input"))
+                    if inp_p.exists():
+                        rpm = int(inp_p.read_text().strip())
+                        return f"{rpm} RPM"
+            except Exception:
+                pass
+        return "--"
+
+    def _refresh_sysmon_page(self, dev_cnt: int):
+        if not getattr(self, "_sysmon_lbls", None):
+            return
+        ex = _get_extra_telemetry()
+        cpu_t = float(getattr(self, "last_cpu", 0.0) or 0.0)
+        gpu_t = float(getattr(self, "last_gpu", 0.0) or 0.0)
+        pump_r = int(getattr(self, "live_pump_rpm", 0) or 0)
+        cool_c = float(getattr(self, "live_coolant_c", 0.0) or 0.0)
+        rack_rpms = []
+        for idx, d in enumerate([x for x in self.engine.devices.values() if not x.get("is_aio") and x.get("rx_type") != 0x02], 1):
+            active = [r for r in d.get("rpms", []) if r > 0]
+            if active:
+                rack_rpms.append(f"R{idx}: {int(sum(active) / len(active))} RPM")
+        vals = {
+            "cpu_temp": f"{cpu_t:.1f} °C" if cpu_t > 0 else "--",
+            "cpu_freq": ex.get("{cpu_freq}", "--"),
+            "cpu_load": ex.get("{cpu_load}", "--"),
+            "cpu_power": ex.get("{cpu_power}", "--"),
+            "gpu_temp": f"{gpu_t:.1f} °C" if gpu_t > 0 else "--",
+            "gpu_edge": ex.get("{gpu_edge}", "--").replace("°", " °C") if ex.get("{gpu_edge}", "--") != "--°" else "--",
+            "gpu_junc": ex.get("{gpu_junc}", "--").replace("°", " °C") if ex.get("{gpu_junc}", "--") != "--°" else "--",
+            "vram_temp": ex.get("{vram_temp}", "--").replace("°", " °C") if ex.get("{vram_temp}", "--") != "--°" else "--",
+            "gpu_freq": ex.get("{gpu_freq}", "--"),
+            "vram_freq": ex.get("{vram_freq}", "--"),
+            "gpu_load": ex.get("{gpu_load}", "--"),
+            "vram_used": ex.get("{vram_used}", "--"),
+            "gpu_power": ex.get("{gpu_power}", "--"),
+            "ram_used": ex.get("{ram_used}", "--"),
+            "ram_avail": ex.get("{ram_avail}", "--"),
+            "ram_freq": (rf_s := ex.get("{ram_freq}", "--")),
+            "ram_clk": f"{int(rf_s.split()[0]) // 2} MHz" if rf_s.split()[0].isdigit() else "--",
+            "ram_temp": ex.get("{ram_temp}", "--").replace("°", " °C") if ex.get("{ram_temp}", "--") != "--°" else "--",
+            "ssd1_temp": ex.get("{ssd1_full}", "--"),
+            "ssd2_temp": ex.get("{ssd2_full}", "--"),
+            "ssd3_temp": ex.get("{ssd3_full}", "--"),
+            "ssd4_temp": ex.get("{ssd4_full}", "--"),
+            "ssd_temp": ex.get("{ssd_all}", "--"),
+            "swap_used": ex.get("{swap_used}", "--"),
+            "uptime": ex.get("{uptime}", "--"),
+            "coolant": f"{cool_c:.1f} °C" if cool_c > 0 else "-- (No AIO RF)",
+            "pump_rpm": f"{pump_r} RPM" if pump_r > 0 else "0 RPM",
+            "mb_pump": self._read_hwmon_fan("Pump Fan"),
+            "mb_cpu_fan": self._read_hwmon_fan("CPU Fan"),
+            "mb_sys3": self._read_hwmon_fan("System Fan #3"),
+            "mb_sys4": self._read_hwmon_fan("System Fan #4"),
+            "fan_racks": "  |  ".join(rack_rpms) if rack_rpms else "No active fan RPMs",
+            "rf_devs": f"{dev_cnt} device(s) online" if dev_cnt > 0 else "Scanning...",
+        }
+        for k, txt in vals.items():
+            if k in self._sysmon_lbls:
+                self._sysmon_lbls[k].setText(txt)
 
     def _build_theme_designer_page(self) -> QWidget:
         self.theme_designer = ThemeDesignerWidget(self)
@@ -2047,9 +2258,10 @@ class StandaloneSuite(QWidget):
 
         r_rings = QHBoxLayout()
         self.h2_ring_style_cb = QComboBox()
-        self.h2_ring_style_cb.addItems(("Split Half-Rings", "Single Solid Ring"))
+        self.h2_ring_style_cb.addItems(("Split Half-Rings", "Single Solid Ring", "Minimal Ticks", "Tachometer Needle", "Speedometer Needle", "Analog Clock (Obsidian)", "Analog Clock (Chrono)", "Analog Clock (Skeleton)"))
         is_sp = bool(self.state.get("h2_lcd_split_rings", True))
-        self.h2_ring_style_cb.setCurrentIndex(0 if is_sp else 1)
+        h2_rs = self.state.get("h2_lcd_ring_style", "dual_arcs" if is_sp else "solid_ring")
+        self.h2_ring_style_cb.setCurrentIndex({"dual_arcs": 0, "solid_ring": 1, "minimal_ticks": 2, "tach_needle": 3, "speedo_needle": 4, "analog_clock_dark": 5, "analog_clock_chrono": 6, "analog_clock_skeleton": 7}.get(h2_rs, 0))
         self.h2_ring_style_cb.currentIndexChanged.connect(self.on_h2_ring_style_changed)
 
         self.h2_arc_mode_cb = QComboBox()
@@ -2078,9 +2290,33 @@ class StandaloneSuite(QWidget):
             self.h2_ring_btns[key] = btn
         v.addLayout(r_rc)
 
+        r_tk = QHBoxLayout()
+        self.h2_tk_l_min = QPushButton("-"); self.h2_tk_l_min.setFixedSize(30, 28); self.h2_tk_l_min.setStyleSheet("font-size:15px;font-weight:bold;padding:0px"); self.h2_tk_l_min.clicked.connect(lambda: self.step_h2_tick_dim("h2_lcd_tick_len", -2, 4, 48))
+        self.h2_tk_lbl = QLabel(f"H:{int(self.state.get('h2_lcd_tick_len', 12))}"); self.h2_tk_lbl.setFixedSize(42, 26); self.h2_tk_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter); self.h2_tk_lbl.setStyleSheet("font-size:11px;font-weight:bold;color:#38bdf8")
+        self.h2_tk_l_pls = QPushButton("+"); self.h2_tk_l_pls.setFixedSize(30, 28); self.h2_tk_l_pls.setStyleSheet("font-size:15px;font-weight:bold;padding:0px"); self.h2_tk_l_pls.clicked.connect(lambda: self.step_h2_tick_dim("h2_lcd_tick_len", 2, 4, 48))
+        self.h2_tk_h_box = QFrame(); self.h2_tk_h_box.setStyleSheet("QFrame{border:1px solid #94a3b8;border-radius:6px;background:#0f172a}QLabel{border:none;background:transparent}QPushButton{border:none;background:transparent;color:#f8fafc}QPushButton:hover{background:#1e293b}")
+        _hl2 = QHBoxLayout(self.h2_tk_h_box); _hl2.setContentsMargins(2, 1, 2, 1); _hl2.setSpacing(2)
+        for _w in (self.h2_tk_l_min, self.h2_tk_lbl, self.h2_tk_l_pls): _hl2.addWidget(_w)
+
+        self.h2_tk_w_min = QPushButton("-"); self.h2_tk_w_min.setFixedSize(30, 28); self.h2_tk_w_min.setStyleSheet("font-size:15px;font-weight:bold;padding:0px"); self.h2_tk_w_min.clicked.connect(lambda: self.step_h2_tick_dim("h2_lcd_tick_width", -1, 1, 16))
+        self.h2_tk_w_lbl = QLabel(f"W:{int(self.state.get('h2_lcd_tick_width', 3))}"); self.h2_tk_w_lbl.setFixedSize(40, 26); self.h2_tk_w_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter); self.h2_tk_w_lbl.setStyleSheet("font-size:11px;font-weight:bold;color:#38bdf8")
+        self.h2_tk_w_pls = QPushButton("+"); self.h2_tk_w_pls.setFixedSize(30, 28); self.h2_tk_w_pls.setStyleSheet("font-size:15px;font-weight:bold;padding:0px"); self.h2_tk_w_pls.clicked.connect(lambda: self.step_h2_tick_dim("h2_lcd_tick_width", 1, 1, 16))
+        self.h2_tk_w_box = QFrame(); self.h2_tk_w_box.setStyleSheet("QFrame{border:1px solid #94a3b8;border-radius:6px;background:#0f172a}QLabel{border:none;background:transparent}QPushButton{border:none;background:transparent;color:#f8fafc}QPushButton:hover{background:#1e293b}")
+        _wl2 = QHBoxLayout(self.h2_tk_w_box); _wl2.setContentsMargins(2, 1, 2, 1); _wl2.setSpacing(2)
+        for _w in (self.h2_tk_w_min, self.h2_tk_w_lbl, self.h2_tk_w_pls): _wl2.addWidget(_w)
+
+        trc, tgc, tbc = cols.get("Tick Color", [125, 211, 252])
+        thx = f"#{trc:02x}{tgc:02x}{tbc:02x}".upper()
+        self.h2_tk_col_btn = QPushButton(f"Tick {thx}")
+        self.h2_tk_col_btn.setStyleSheet(f"background:{thx};color:{'#000' if (trc+tgc+tbc)>380 else '#fff'};font-weight:bold")
+        self.h2_tk_col_btn.clicked.connect(lambda: self.pick_h2_color("Tick Color", self.h2_tk_col_btn, "Tick"))
+        self.h2_ring_btns["Tick Color"] = self.h2_tk_col_btn
+        self.h2_tk_col_btn.setFixedWidth(138); r_tk.addWidget(self.h2_tk_h_box); r_tk.addSpacing(6); r_tk.addWidget(self.h2_tk_w_box); r_tk.addSpacing(6); r_tk.addWidget(self.h2_tk_col_btn); r_tk.addStretch(1)
+        v.addLayout(r_tk)
+
         r3 = QHBoxLayout()
         self.h2_font_target = QComboBox()
-        self.h2_font_target.addItems(("CPU Label", "CPU Temp", "GPU Label", "GPU Temp", "Pump RPM", "Clock", "Coolant"))
+        self.h2_font_target.setFixedWidth(118); self.h2_font_target.addItems(["CPU Label", "CPU Temp", "CPU Load %", "GPU Label", "GPU Temp", "GPU Edge", "GPU Junc", "GPU Load %", "Pump RPM", "Clock", "Coolant", "SSD 1 °C", "SSD 2 °C", "SSD 3 °C", "SSD 4 °C", "Uptime"])
         self.h2_font_target.currentTextChanged.connect(self.on_h2_font_target_changed)
         fmap = self.state.setdefault("h2_lcd_fonts", copy.deepcopy(DEFAULT_STATE["h2_lcd_fonts"]))
         self.h2_pt_minus = QPushButton("−"); self.h2_pt_minus.setFixedSize(36, 32)
@@ -2096,18 +2332,24 @@ class StandaloneSuite(QWidget):
         self.h2_elem_col_btn = QPushButton(f"Color {hx0}")
         self.h2_elem_col_btn.setStyleSheet(f"background:{hx0};color:{'#000' if (rc0+gc0+bc0)>380 else '#fff'}")
         self.h2_elem_col_btn.clicked.connect(self.pick_h2_elem_color)
-        r3.addWidget(self.h2_font_target); r3.addStretch(); r3.addWidget(self.h2_pt_minus); r3.addWidget(self.h2_pt_lbl); r3.addWidget(self.h2_pt_plus); r3.addStretch(); r3.addWidget(self.h2_elem_col_btn)
+        self.h2_extra_top_cb = QComboBox(); self.h2_extra_top_cb.setFixedWidth(124); self.h2_extra_top_cb.addItems(["None (Off)", "Coolant Temp", "CPU Freq", "GPU Freq", "RAM Used", "RAM Avail", "MB RAM Freq", "RAM MB °C", "VRAM Used", "VRAM Freq", "VRAM °C", "SSD °C", "CPU Watts", "GPU Watts", "Swap Used"]); saved_ex = self.state.get("h2_lcd_extra_items", [])
+        if saved_ex and saved_ex[0] in ["None (Off)", "Coolant Temp", "CPU Freq", "GPU Freq", "RAM Used", "RAM Avail", "MB RAM Freq", "RAM MB °C", "VRAM Used", "VRAM Freq", "VRAM °C", "SSD °C", "CPU Watts", "GPU Watts", "Swap Used"]: self.h2_extra_top_cb.setCurrentText(saved_ex[0])
+        self.h2_extra_top_cb.currentTextChanged.connect(self.on_h2_extra_target_changed)
+        r3.addWidget(self.h2_font_target); r3.addSpacing(16); r3.addWidget(self.h2_extra_top_cb); r3.addSpacing(12); r3.addWidget(self.h2_pt_minus); r3.addWidget(self.h2_pt_lbl); r3.addWidget(self.h2_pt_plus); r3.addStretch(); r3.addWidget(self.h2_elem_col_btn)
         v.addLayout(r3)
 
         r4 = QHBoxLayout()
         self.h2_pos_target = QComboBox()
-        self.h2_pos_target.addItems(("CPU Label", "CPU Temp", "GPU Label", "GPU Temp", "Pump RPM", "Clock", "Coolant"))
+        self.h2_pos_target.setFixedWidth(118); self.h2_pos_target.addItems(["CPU Label", "CPU Temp", "CPU Load %", "GPU Label", "GPU Temp", "GPU Edge", "GPU Junc", "GPU Load %", "Pump RPM", "Clock", "Coolant", "SSD 1 °C", "SSD 2 °C", "SSD 3 °C", "SSD 4 °C", "Uptime"])
         self.h2_pos_target.currentTextChanged.connect(self.on_h2_pos_target_changed)
+        self.h2_extra_bot_cb = QComboBox(); self.h2_extra_bot_cb.setFixedWidth(124); self.h2_extra_bot_cb.addItems(["None (Off)", "Coolant Temp", "CPU Freq", "GPU Freq", "RAM Used", "RAM Avail", "MB RAM Freq", "RAM MB °C", "VRAM Used", "VRAM Freq", "VRAM °C", "SSD °C", "CPU Watts", "GPU Watts", "Swap Used"])
+        if len(saved_ex) > 1 and saved_ex[1] in ["None (Off)", "Coolant Temp", "CPU Freq", "GPU Freq", "RAM Used", "RAM Avail", "MB RAM Freq", "RAM MB °C", "VRAM Used", "VRAM Freq", "VRAM °C", "SSD °C", "CPU Watts", "GPU Watts", "Swap Used"]: self.h2_extra_bot_cb.setCurrentText(saved_ex[1])
+        self.h2_extra_bot_cb.currentTextChanged.connect(self.on_h2_extra_target_changed)
         for sym, dx, dy in (("◀", -4, 0), ("▶", 4, 0), ("▲", 0, -4), ("▼", 0, 4)):
             b = QPushButton(sym); b.setFixedSize(34, 32)
             b.setStyleSheet("background:#334155;color:#f8fafc;font-size:15px;padding:0px")
             b.clicked.connect(lambda _=False, x=dx, y=dy: self.nudge_h2_pos(x, y))
-            r4.addWidget(b) if sym != "◀" else (r4.addWidget(self.h2_pos_target), r4.addStretch(), r4.addWidget(b))
+            r4.addWidget(b) if sym != "◀" else (r4.addWidget(self.h2_pos_target), r4.addSpacing(16), r4.addWidget(self.h2_extra_bot_cb), r4.addSpacing(12), r4.addWidget(b))
         pmap = self.state.setdefault("h2_lcd_positions", copy.deepcopy(DEFAULT_STATE["h2_lcd_positions"]))
         x0, y0 = pmap.get("CPU Label", [160, 122])
         self.h2_xy_lbl = QLabel(f"{x0}, {y0}"); self.h2_xy_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter); self.h2_xy_lbl.setFixedWidth(56)
@@ -2194,6 +2436,20 @@ class StandaloneSuite(QWidget):
             self._save_fan_lcd_cfg(idx, cfg)
         self.show_status("Set Fans 2–8 to Pass-Through")
 
+    def _build_tl_extra_render_items(self, cfg: dict) -> list:
+        chosen = cfg.get("extra_items", [])
+        if not chosen: return []
+        ex = _get_extra_telemetry()
+        cs = f"{self.live_coolant_c:.0f}°" if float(getattr(self, "live_coolant_c", 0.0) or 0.0) > 0 else "--"
+        meta = {"Coolant Temp": (f"COOL {cs}", [200, 286], [34, 211, 238]), "CPU Freq": (f"CPU {ex.get('{cpu_freq}', '--')}", [120, 176], [125, 211, 252]), "GPU Freq": (f"GPU {ex.get('{gpu_freq}', '--')}", [280, 176], [216, 180, 254]), "RAM Used": (f"RAM {ex.get('{ram_used}', '--')}", [125, 244], [74, 222, 128]), "RAM Avail": (f"FREE {ex.get('{ram_avail}', '--')}", [275, 244], [167, 243, 208]), "MB RAM Freq": (f"MEM {ex.get('{ram_freq}', '--')}", [200, 244], [94, 234, 212]), "RAM MB °C": (f"RAM {ex.get('{ram_temp}', '--')}", [125, 264], [74, 222, 128]), "CPU Load %": (f"CPU {ex.get('{cpu_load}', '--')}", [120, 82], [56, 189, 248]), "GPU Load %": (f"GPU {ex.get('{gpu_load}', '--')}", [280, 82], [192, 132, 252]), "GPU Edge": (f"EDGE {ex.get('{gpu_edge}', '--')}", [280, 176], [244, 114, 182]), "GPU Junc": (f"JUNC {ex.get('{gpu_junc}', '--')}", [280, 196], [251, 146, 60]), "VRAM Used": (f"VRAM {ex.get('{vram_used}', '--')}", [280, 282], [244, 114, 182]), "VRAM Freq": (f"VMEM {ex.get('{vram_freq}', '--')}", [280, 216], [244, 114, 182]), "VRAM °C": (f"VRAM {ex.get('{vram_temp}', '--')}", [280, 264], [244, 114, 182]), "CPU Watts": (f"CPU {ex.get('{cpu_power}', '--')}", [120, 282], [251, 191, 36]), "GPU Watts": (f"GPU {ex.get('{gpu_power}', '--')}", [280, 305], [251, 146, 60]), "Swap Used": (f"SWAP {ex.get('{swap_used}', '--')}", [120, 305], [148, 163, 184]), "SSD 1 °C": (f"SSD1 {ex.get('{ssd1_temp}', '--')}", [134, 305], [56, 189, 248]), "SSD 2 °C": (f"SSD2 {ex.get('{ssd2_temp}', '--')}", [266, 305], [56, 189, 248]), "SSD 3 °C": (f"SSD3 {ex.get('{ssd3_temp}', '--')}", [134, 324], [56, 189, 248]), "SSD 4 °C": (f"SSD4 {ex.get('{ssd4_temp}', '--')}", [266, 324], [56, 189, 248]), "Uptime": (f"UP {ex.get('{uptime}', '--')}", [200, 340], [148, 163, 184])}
+        return [(k, *meta[k]) for k in dict.fromkeys(chosen) if k in meta]
+    def on_tl_extra_target_changed(self, txt: str):
+        idx = self.active_lcd_cb.currentIndex(); cfg = self._fan_lcd_cfg(idx)
+        cfg["extra_items"] = [x for x in (self.tl_extra_top_cb.currentText(), self.tl_extra_bot_cb.currentText()) if x and x != "None (Off)"]
+        self._save_fan_lcd_cfg(idx, cfg)
+        if txt and txt != "None (Off)": self._tl_active_font_target = txt; self._tl_active_pos_target = txt; self.on_lcd_font_target_changed(txt); self.on_lcd_pos_target_changed(txt)
+        else: self._tl_active_font_target = self.lcd_font_target.currentText(); self._tl_active_pos_target = self.lcd_pos_target.currentText(); self.on_lcd_font_target_changed(self._tl_active_font_target); self.on_lcd_pos_target_changed(self._tl_active_pos_target)
+        threading.Thread(target=lambda: self.push_lcd_frame(idx), daemon=True).start()
     def push_lcd_frame(self, fan_idx: int = 0):
         if getattr(self, "_tl_resetting", False):
             return
@@ -2212,11 +2468,23 @@ class StandaloneSuite(QWidget):
                     self.last_cpu, self.last_gpu, self.live_pump_rpm, coolant_c=self.live_coolant_c, show_coolant=bool(cfg.get("show_coolant", False)),
                     accent=acc, rotation=rot, font_pts=cfg["fonts"],
                     positions=cfg["positions"], item_colors=cfg["colors"],
-                    arc_mode=cfg["arc_mode"], split_rings=bool(cfg["split_rings"])
+                    arc_mode=cfg["arc_mode"], split_rings=bool(cfg["split_rings"]),
+                    extra_items=self._build_tl_extra_render_items(cfg),
+                    ring_style=self.state.get("tl_lcd_ring_style", ""),
+                    tick_len=int(self.state.get("tl_lcd_tick_len", 16)),
+                    tick_width=int(self.state.get("tl_lcd_tick_width", 4))
                 )
             else:
                 jpg = None
             if jpg is not None:
+                _tbp = max(0, min(100, int(cfg.get("brightness", 80))))
+                if _tbp < 100:
+                    try:
+                        _tim = Image.open(io.BytesIO(jpg)).convert("RGB")
+                        _tim = ImageEnhance.Brightness(_tim).enhance(0.0 if _tbp <= 0 else (0.14 + 0.86 * (_tbp / 100.0)))
+                        _tob = io.BytesIO(); _tim.save(_tob, format="JPEG", quality=88); jpg = _tob.getvalue()
+                    except Exception:
+                        pass
                 if not hasattr(self, "_last_tl_jpgs"):
                     self._last_tl_jpgs = {}
                 self._last_tl_jpgs[fan_idx] = jpg
@@ -2226,13 +2494,18 @@ class StandaloneSuite(QWidget):
             pass
 
     def on_lcd_pos_target_changed(self, target: str):
+        self._tl_active_pos_target = target
+        if target in ("CPU Load %", "GPU Load %", "GPU Edge", "GPU Junc", "SSD 1 °C", "SSD 2 °C", "SSD 3 °C", "SSD 4 °C", "Uptime"):
+            idx = self.active_lcd_cb.currentIndex(); cfg = self._fan_lcd_cfg(idx)
+            if target not in cfg.setdefault('extra_items', []):
+                cfg['extra_items'].append(target); self._save_fan_lcd_cfg(idx, cfg); threading.Thread(target=lambda: self.push_lcd_frame(idx), daemon=True).start()
         cfg = self._fan_lcd_cfg(self.active_lcd_cb.currentIndex())
         x, y = cfg["positions"].get(target, [200, 200])
         self.pos_xy_lbl.setText(f"{x}, {y}")
 
     def nudge_lcd_pos(self, dx: int, dy: int):
         idx = self.active_lcd_cb.currentIndex()
-        target = self.lcd_pos_target.currentText()
+        target = getattr(self, '_tl_active_pos_target', self.lcd_pos_target.currentText())
         cfg = self._fan_lcd_cfg(idx)
         x, y = cfg["positions"].get(target, [200, 200])
         nx, ny = max(30, min(370, int(x) + dx)), max(30, min(370, int(y) + dy))
@@ -2251,6 +2524,11 @@ class StandaloneSuite(QWidget):
         threading.Thread(target=lambda: self.push_lcd_frame(idx), daemon=True).start()
 
     def on_lcd_font_target_changed(self, target: str):
+        self._tl_active_font_target = target
+        if target in ("CPU Load %", "GPU Load %", "GPU Edge", "GPU Junc", "SSD 1 °C", "SSD 2 °C", "SSD 3 °C", "SSD 4 °C", "Uptime"):
+            idx = self.active_lcd_cb.currentIndex(); cfg = self._fan_lcd_cfg(idx)
+            if target not in cfg.setdefault('extra_items', []):
+                cfg['extra_items'].append(target); self._save_fan_lcd_cfg(idx, cfg); threading.Thread(target=lambda: self.push_lcd_frame(idx), daemon=True).start()
         cfg = self._fan_lcd_cfg(self.active_lcd_cb.currentIndex())
         self.pt_val_lbl.setText(f"{int(cfg['fonts'].get(target, 48))} pt")
         rc, gc, bc = cfg["colors"].get(target, [248, 250, 252])
@@ -2260,7 +2538,7 @@ class StandaloneSuite(QWidget):
 
     def step_lcd_font(self, delta: int):
         idx = self.active_lcd_cb.currentIndex()
-        target = self.lcd_font_target.currentText()
+        target = getattr(self, '_tl_active_font_target', self.lcd_font_target.currentText())
         cfg = self._fan_lcd_cfg(idx)
         nxt = max(14, min(110, int(cfg["fonts"].get(target, 48)) + delta))
         cfg["fonts"][target] = nxt
@@ -2268,11 +2546,22 @@ class StandaloneSuite(QWidget):
         self._save_fan_lcd_cfg(idx, cfg)
         threading.Thread(target=lambda: self.push_lcd_frame(idx), daemon=True).start()
 
+    def step_tl_tick_dim(self, key: str, delta: int, lo: int, hi: int):
+        def_v = 16 if key == "tl_lcd_tick_len" else 4
+        nxt = max(lo, min(hi, int(self.state.get(key, def_v)) + delta))
+        self.state[key] = nxt
+        self.tl_tk_lbl.setText(f"H:{int(self.state.get('tl_lcd_tick_len', 16))}")
+        self.tl_tk_w_lbl.setText(f"W:{int(self.state.get('tl_lcd_tick_width', 4))}")
+        save_state(self.state)
+        idx = self.active_lcd_cb.currentIndex()
+        threading.Thread(target=lambda: self.push_lcd_frame(idx), daemon=True).start()
+
     def on_ring_style_changed(self, r_idx: int):
         idx = self.active_lcd_cb.currentIndex()
         cfg = self._fan_lcd_cfg(idx)
         is_split = (r_idx == 0)
         cfg["split_rings"] = is_split
+        self.state["tl_lcd_ring_style"] = ("dual_arcs", "solid_ring", "minimal_ticks", "tach_needle", "speedo_needle", "analog_clock_dark", "analog_clock_chrono", "analog_clock_skeleton")[r_idx]
         self.arc_mode_cb.blockSignals(True); self.arc_mode_cb.clear()
         if is_split:
             self.arc_mode_cb.addItems(("CPU / GPU", "GPU / CPU", "CPU / Pump", "CPU / Coolant", "Coolant / GPU"))
@@ -2298,7 +2587,7 @@ class StandaloneSuite(QWidget):
         idx = self.active_lcd_cb.currentIndex()
         cfg = self._fan_lcd_cfg(idx)
         rc, gc, bc = cfg["colors"].get(ring_name, [0, 180, 255])
-        c = QColorDialog.getColor(QColor(rc, gc, bc), self, f"Choose Fan {idx + 1} {ring_name} Color")
+        c = QColorDialog.getColor(QColor(rc, gc, bc), self, f"Choose Fan {idx + 1} {ring_name} Color", options=QColorDialog.ColorDialogOption.DontUseNativeDialog)
         if c.isValid():
             nr, ng, nb = c.red(), c.green(), c.blue()
             cfg["colors"][ring_name] = [nr, ng, nb]
@@ -2310,10 +2599,10 @@ class StandaloneSuite(QWidget):
 
     def pick_lcd_accent(self):
         idx = self.active_lcd_cb.currentIndex()
-        target = self.lcd_font_target.currentText()
+        target = getattr(self, '_tl_active_font_target', self.lcd_font_target.currentText())
         cfg = self._fan_lcd_cfg(idx)
         rc, gc, bc = cfg["colors"].get(target, [248, 250, 252])
-        c = QColorDialog.getColor(QColor(rc, gc, bc), self, f"Choose Fan {idx + 1} {target} Color")
+        QColorDialog.setCustomColor(0, QColor(rc, gc, bc)); c = QColorDialog.getColor(QColor(rc, gc, bc), self, f"Choose Fan {idx + 1} {target} Color", QColorDialog.ColorDialogOption.DontUseNativeDialog)
         if c.isValid():
             nr, ng, nb = c.red(), c.green(), c.blue()
             cfg["colors"][target] = [nr, ng, nb]
@@ -2341,13 +2630,27 @@ class StandaloneSuite(QWidget):
 
     def on_lcd_brightness(self, val: int):
         idx = self.active_lcd_cb.currentIndex()
-        self.lcd_br_lbl.setText(f"{val}%")
+        v = max(0, min(100, int(val)))
+        self.lcd_br_lbl.setText(f"{v}%")
         cfg = self._fan_lcd_cfg(idx)
-        cfg["brightness"] = int(val)
+        cfg["brightness"] = v
         self._save_fan_lcd_cfg(idx, cfg)
+        if not hasattr(self, "_tl_br_timer"):
+            self._tl_br_timer = QTimer(self)
+            self._tl_br_timer.setSingleShot(True)
+            self._tl_br_timer.timeout.connect(self._flush_tl_brightness)
+        self._tl_br_timer.start(110)
+
+    def _flush_tl_brightness(self):
+        idx = self.active_lcd_cb.currentIndex()
+        v = int(self._fan_lcd_cfg(idx).get("brightness", 80))
         engs = self._all_lcd_engines()
-        if idx < len(engs):
-            threading.Thread(target=lambda: engs[idx].set_brightness(val), daemon=True).start()
+        def _run():
+            if idx < len(engs):
+                hw_v = 0 if v <= 0 else (50 + int(round(v * 0.5)))
+                engs[idx].set_brightness(hw_v)
+            self.push_lcd_frame(idx)
+        threading.Thread(target=_run, daemon=True).start()
 
     def pick_lcd_image(self):
         idx = self.active_lcd_cb.currentIndex()
@@ -2449,6 +2752,27 @@ class StandaloneSuite(QWidget):
                 return data
         return data
 
+    def _build_h2_extra_render_items(self) -> list:
+        chosen = self.state.get("h2_lcd_extra_items", [])
+        if not chosen: return []
+        ex = _get_extra_telemetry()
+        cs = f"{self.live_coolant_c:.0f}°" if float(getattr(self, "live_coolant_c", 0.0) or 0.0) > 0 else "--"
+        meta = {"Coolant Temp": (f"COOL {cs}", [240, 344], [34, 211, 238]), "CPU Freq": (f"CPU {ex.get('{cpu_freq}', '--')}", [145, 212], [125, 211, 252]), "GPU Freq": (f"GPU {ex.get('{gpu_freq}', '--')}", [335, 212], [216, 180, 254]), "RAM Used": (f"RAM {ex.get('{ram_used}', '--')}", [150, 292], [74, 222, 128]), "RAM Avail": (f"FREE {ex.get('{ram_avail}', '--')}", [330, 292], [167, 243, 208]), "MB RAM Freq": (f"MEM {ex.get('{ram_freq}', '--')}", [240, 292], [94, 234, 212]), "RAM MB °C": (f"RAM {ex.get('{ram_temp}', '--')}", [150, 316], [74, 222, 128]), "CPU Load %": (f"CPU {ex.get('{cpu_load}', '--')}", [145, 98], [56, 189, 248]), "GPU Load %": (f"GPU {ex.get('{gpu_load}', '--')}", [335, 98], [192, 132, 252]), "GPU Edge": (f"EDGE {ex.get('{gpu_edge}', '--')}", [335, 212], [244, 114, 182]), "GPU Junc": (f"JUNC {ex.get('{gpu_junc}', '--')}", [335, 236], [251, 146, 60]), "VRAM Used": (f"VRAM {ex.get('{vram_used}', '--')}", [335, 338], [244, 114, 182]), "VRAM Freq": (f"VMEM {ex.get('{vram_freq}', '--')}", [335, 260], [244, 114, 182]), "VRAM °C": (f"VRAM {ex.get('{vram_temp}', '--')}", [335, 316], [244, 114, 182]), "SSD °C": (f"SSD {ex.get('{ssd_temp}', '--')}", [240, 366], [56, 189, 248]), "CPU Watts": (f"CPU {ex.get('{cpu_power}', '--')}", [145, 338], [251, 191, 36]), "GPU Watts": (f"GPU {ex.get('{gpu_power}', '--')}", [335, 366], [251, 146, 60]), "Swap Used": (f"SWAP {ex.get('{swap_used}', '--')}", [145, 366], [148, 163, 184]), "Uptime": (f"UP {ex.get('{uptime}', '--')}", [240, 408], [148, 163, 184])}
+        return [(k, *meta[k]) for k in dict.fromkeys(chosen) if k in meta]
+    def on_h2_extra_target_changed(self, txt: str):
+        items = [x for x in (self.h2_extra_top_cb.currentText(), self.h2_extra_bot_cb.currentText()) if x and x != "None (Off)"]
+        self.state["h2_lcd_extra_items"] = items
+        if txt and txt != "None (Off)":
+            self._h2_active_font_target = txt
+            self._h2_active_pos_target = txt
+            self.on_h2_font_target_changed(txt)
+            self.on_h2_pos_target_changed(txt)
+        else:
+            self._h2_active_font_target = self.h2_font_target.currentText()
+            self._h2_active_pos_target = self.h2_pos_target.currentText()
+            self.on_h2_font_target_changed(self._h2_active_font_target)
+            self.on_h2_pos_target_changed(self._h2_active_pos_target)
+        save_state(self.state); threading.Thread(target=self.push_h2_frame, daemon=True).start()
     def push_h2_frame(self):
         if getattr(self, "_h2_resetting", False):
             return
@@ -2488,7 +2812,18 @@ class StandaloneSuite(QWidget):
                     item_colors=self.state.get("h2_lcd_colors", DEFAULT_STATE["h2_lcd_colors"]),
                     arc_mode=self.state.get("h2_lcd_arc_mode", "CPU / GPU"),
                     split_rings=bool(self.state.get("h2_lcd_split_rings", True)),
+                    extra_items=self._build_h2_extra_render_items(),
+                    ring_style=self.state.get("h2_lcd_ring_style", ""),
+                    tick_len=int(self.state.get("h2_lcd_tick_len", 12)),
+                    tick_width=int(self.state.get("h2_lcd_tick_width", 3)),
                 )
+            if self.h2_lcd.brightness < 100 and jpg:
+                try:
+                    _im = Image.open(io.BytesIO(jpg)).convert("RGB")
+                    _bp = max(0, min(100, int(self.h2_lcd.brightness))); _im = ImageEnhance.Brightness(_im).enhance(0.0 if _bp <= 0 else (0.14 + 0.86 * (_bp / 100.0)))
+                    _ob = io.BytesIO(); _im.save(_ob, format="JPEG", quality=88); jpg = _ob.getvalue()
+                except Exception:
+                    pass
             self._last_h2_jpg = jpg
             if not self.h2_lcd.send_jpeg_bytes(jpg):
                 self.h2_lcd.initialized = False
@@ -2832,10 +3167,24 @@ class StandaloneSuite(QWidget):
         threading.Thread(target=self.push_h2_frame, daemon=True).start()
 
     def on_h2_brightness(self, val: int):
-        self.h2_br_lbl.setText(f"{val}%")
-        self.state["h2_lcd_brightness"] = int(val)
+        v = max(0, min(100, int(val)))
+        self.h2_br_lbl.setText(f"{v}%")
+        self.state["h2_lcd_brightness"] = v
+        self.h2_lcd.brightness = v
+        if not hasattr(self, "_h2_br_timer"):
+            self._h2_br_timer = QTimer(self)
+            self._h2_br_timer.setSingleShot(True)
+            self._h2_br_timer.timeout.connect(self._flush_h2_brightness)
+        self._h2_br_timer.start(110)
+
+    def _flush_h2_brightness(self):
+        v = int(self.state.get("h2_lcd_brightness", 85))
         save_state(self.state)
-        threading.Thread(target=lambda: self.h2_lcd.set_brightness(val), daemon=True).start()
+        def _run():
+            with self._h2_push_lock:
+                self.h2_lcd.brightness = v
+                self._push_h2_frame_locked(self.state.get("h2_lcd_mode", "telemetry"))
+        threading.Thread(target=_run, daemon=True).start()
 
     def pick_h2_image(self):
         path, _ = QFileDialog.getOpenFileName(self, "Select Image for HydroShift II LCD", str(pathlib.Path.home()), "Images (*.png *.jpg *.jpeg *.webp *.bmp)")
@@ -2847,9 +3196,19 @@ class StandaloneSuite(QWidget):
             threading.Thread(target=self.push_h2_frame, daemon=True).start()
             self.show_status(f"Sent image to HydroShift II LCD: {pathlib.Path(path).name}")
 
+    def step_h2_tick_dim(self, key: str, delta: int, lo: int, hi: int):
+        def_v = 12 if key == "h2_lcd_tick_len" else 3
+        nxt = max(lo, min(hi, int(self.state.get(key, def_v)) + delta))
+        self.state[key] = nxt
+        self.h2_tk_lbl.setText(f"H:{int(self.state.get('h2_lcd_tick_len', 12))}")
+        self.h2_tk_w_lbl.setText(f"W:{int(self.state.get('h2_lcd_tick_width', 3))}")
+        save_state(self.state)
+        threading.Thread(target=self.push_h2_frame, daemon=True).start()
+
     def on_h2_ring_style_changed(self, idx: int):
         is_sp = (idx == 0)
         self.state["h2_lcd_split_rings"] = is_sp
+        self.state["h2_lcd_ring_style"] = ("dual_arcs", "solid_ring", "minimal_ticks", "tach_needle", "speedo_needle", "analog_clock_dark", "analog_clock_chrono", "analog_clock_skeleton")[idx]
         self.h2_arc_mode_cb.blockSignals(True); self.h2_arc_mode_cb.clear()
         opts = ("CPU / GPU", "GPU / CPU", "CPU / Pump", "CPU / Coolant", "Coolant / GPU") if is_sp else ("CPU Temp", "GPU Temp", "Pump RPM", "Coolant Temp", "Peak (CPU/GPU)")
         self.h2_arc_mode_cb.addItems(opts)
@@ -2869,7 +3228,7 @@ class StandaloneSuite(QWidget):
     def pick_h2_color(self, key: str, btn: QPushButton, short_lbl: str):
         cols = self.state.setdefault("h2_lcd_colors", copy.deepcopy(DEFAULT_STATE["h2_lcd_colors"]))
         rc, gc, bc = cols.get(key, [0, 180, 255])
-        c = QColorDialog.getColor(QColor(rc, gc, bc), self, f"Choose HydroShift II {key} Color")
+        c = QColorDialog.getColor(QColor(rc, gc, bc), self, f"Choose HydroShift II {key} Color", options=QColorDialog.ColorDialogOption.DontUseNativeDialog)
         if c.isValid():
             nr, ng, nb = c.red(), c.green(), c.blue()
             cols[key] = [nr, ng, nb]
@@ -2880,6 +3239,13 @@ class StandaloneSuite(QWidget):
             threading.Thread(target=self.push_h2_frame, daemon=True).start()
 
     def on_h2_font_target_changed(self, target: str):
+        self._h2_active_font_target = target
+        if target in ("CPU Load %", "GPU Load %", "GPU Edge", "GPU Junc", "SSD 1 °C", "SSD 2 °C", "SSD 3 °C", "SSD 4 °C", "Uptime"):
+            ex_list = self.state.setdefault("h2_lcd_extra_items", [])
+            if target not in ex_list:
+                ex_list.append(target)
+                save_state(self.state)
+                threading.Thread(target=self.push_h2_frame, daemon=True).start()
         fmap = self.state.setdefault("h2_lcd_fonts", copy.deepcopy(DEFAULT_STATE["h2_lcd_fonts"]))
         self.h2_pt_lbl.setText(f"{int(fmap.get(target, 48))} pt")
         cols = self.state.setdefault("h2_lcd_colors", copy.deepcopy(DEFAULT_STATE["h2_lcd_colors"]))
@@ -2889,7 +3255,7 @@ class StandaloneSuite(QWidget):
         self.h2_elem_col_btn.setStyleSheet(f"background:{hx};color:{'#000' if (rc+gc+bc)>380 else '#fff'}")
 
     def step_h2_font(self, delta: int):
-        target = self.h2_font_target.currentText()
+        target = getattr(self, '_h2_active_font_target', self.h2_font_target.currentText())
         fmap = self.state.setdefault("h2_lcd_fonts", copy.deepcopy(DEFAULT_STATE["h2_lcd_fonts"]))
         nxt = max(14, min(130, int(fmap.get(target, 48)) + delta))
         fmap[target] = nxt
@@ -2898,16 +3264,23 @@ class StandaloneSuite(QWidget):
         threading.Thread(target=self.push_h2_frame, daemon=True).start()
 
     def pick_h2_elem_color(self):
-        target = self.h2_font_target.currentText()
+        target = getattr(self, '_h2_active_font_target', self.h2_font_target.currentText())
         self.pick_h2_color(target, self.h2_elem_col_btn, "Color")
 
     def on_h2_pos_target_changed(self, target: str):
+        self._h2_active_pos_target = target
+        if target in ("CPU Load %", "GPU Load %", "GPU Edge", "GPU Junc", "SSD 1 °C", "SSD 2 °C", "SSD 3 °C", "SSD 4 °C", "Uptime"):
+            ex_list = self.state.setdefault("h2_lcd_extra_items", [])
+            if target not in ex_list:
+                ex_list.append(target)
+                save_state(self.state)
+                threading.Thread(target=self.push_h2_frame, daemon=True).start()
         pmap = self.state.setdefault("h2_lcd_positions", copy.deepcopy(DEFAULT_STATE["h2_lcd_positions"]))
         x, y = pmap.get(target, [240, 240])
         self.h2_xy_lbl.setText(f"{x}, {y}")
 
     def nudge_h2_pos(self, dx: int, dy: int):
-        target = self.h2_pos_target.currentText()
+        target = getattr(self, '_h2_active_pos_target', self.h2_pos_target.currentText())
         pmap = self.state.setdefault("h2_lcd_positions", copy.deepcopy(DEFAULT_STATE["h2_lcd_positions"]))
         x, y = pmap.get(target, [240, 240])
         nx, ny = max(36, min(444, int(x) + dx)), max(36, min(444, int(y) + dy))
@@ -3060,7 +3433,7 @@ class StandaloneSuite(QWidget):
 
     def pick_aio_color(self):
         rc, gc, bc = self.state.get("aio_ring_color", list((0, 180, 255)))
-        c = QColorDialog.getColor(QColor(rc, gc, bc), self, "Choose HydroShift II LCD Ring Color")
+        c = QColorDialog.getColor(QColor(rc, gc, bc), self, "Choose HydroShift II LCD Ring Color", options=QColorDialog.ColorDialogOption.DontUseNativeDialog)
         if c.isValid():
             nr, ng, nb = c.red(), c.green(), c.blue()
             self.state["aio_ring_color"] = list((nr, ng, nb))
@@ -3103,7 +3476,7 @@ class StandaloneSuite(QWidget):
 
     def pick_tl_color(self):
         rc, gc, bc = self.state.get("tl_ring_color", list((0, 180, 255)))
-        c = QColorDialog.getColor(QColor(rc, gc, bc), self, "Choose TL Rear Fan Frame Ring Color")
+        c = QColorDialog.getColor(QColor(rc, gc, bc), self, "Choose TL Rear Fan Frame Ring Color", options=QColorDialog.ColorDialogOption.DontUseNativeDialog)
         if c.isValid():
             nr, ng, nb = c.red(), c.green(), c.blue()
             self.state["tl_ring_color"] = list((nr, ng, nb))
@@ -3143,7 +3516,7 @@ class StandaloneSuite(QWidget):
 
     def pick_color(self, sc):
         rc, gc, bc = self.state["colors"].get(sc)
-        c = QColorDialog.getColor(QColor(rc, gc, bc), self, f"Choose {sc} Color")
+        c = QColorDialog.getColor(QColor(rc, gc, bc), self, f"Choose {sc} Color", options=QColorDialog.ColorDialogOption.DontUseNativeDialog)
         if c.isValid():
             nr, ng, nb = c.red(), c.green(), c.blue()
             self.state["colors"][sc] = list((nr, ng, nb))
@@ -3337,6 +3710,7 @@ class StandaloneSuite(QWidget):
 
     def hw_loop(self):
         self.engine.discover_master()
+        self.h2_lcd.brightness = int(self.state.get("h2_lcd_brightness", 85))
         last_clock_sync = 0.0
         self.tl_lcd.set_brightness(int(self.state.get("tl_lcd_brightness", 80)))
         while not self.stop_flag:
@@ -3502,6 +3876,8 @@ class StandaloneSuite(QWidget):
                 pt.end()
                 self.h2_preview_lbl.setPixmap(circ)
         self.live.setText(f"CPU: {self.last_cpu:.0f}°C | GPU: {g_str} | Pump: {self.live_pump_rpm} | Devs: {cnt}")
+        if hasattr(self, "_refresh_sysmon_page"):
+            self._refresh_sysmon_page(cnt)
 
     def _schedule_win_geom_save(self):
         if not hasattr(self, "state"):
@@ -3669,6 +4045,9 @@ def run_headless():
                         item_colors=state.get("h2_lcd_colors", DEFAULT_STATE["h2_lcd_colors"]),
                         arc_mode=state.get("h2_lcd_arc_mode", "CPU / GPU"),
                         split_rings=bool(state.get("h2_lcd_split_rings", True)),
+                        ring_style=state.get("h2_lcd_ring_style", ""),
+                        tick_len=int(state.get("h2_lcd_tick_len", 12)),
+                        tick_width=int(state.get("h2_lcd_tick_width", 3)),
                     )
                     h2_lcd.send_jpeg_bytes(h2_jpg)
                 last_lcd = now_m

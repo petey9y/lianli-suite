@@ -1,3 +1,5 @@
+from gauge_needles import draw_special_gauge, GAUGE_STYLE_KEYS
+import math
 #!/usr/bin/env python3
 import io, time, struct, datetime, threading
 import usb.core, usb.util
@@ -34,6 +36,7 @@ class HydroShift2LcdEngine:
         self.initialized = False
         self.start_mono = time.monotonic()
         self.last_ts = 0
+        self.brightness = 100
 
     def _build_packet_header(self, cmd: int, params: bytes = b"") -> bytes:
         buf = bytearray(500)
@@ -132,11 +135,14 @@ class HydroShift2LcdEngine:
 
     def set_brightness(self, val: int) -> bool:
         level = max(0, min(100, int(val)))
-        return self._exchange(self._build_packet_header(CMD_BRIGHTNESS, bytes([level])))
+        self.brightness = level
+        self.ensure_init()
+        return self._exchange(self._build_packet_header(CMD_BRIGHTNESS, bytes([level])), read_reply=True)
 
     def send_jpeg_bytes(self, jpg_bytes: bytes) -> bool:
         if not jpg_bytes or len(jpg_bytes) > PACKET_BUF_LEN - 512:
             return False
+
         self.ensure_init()
         header = self._build_packet_header(CMD_PUSH_JPG, struct.pack(">I", len(jpg_bytes)))
         pkt = bytearray(PACKET_BUF_LEN)
@@ -169,6 +175,10 @@ class HydroShift2LcdEngine:
         item_colors=None,
         arc_mode: str = "CPU / GPU",
         split_rings: bool = True,
+        extra_items=None,
+        ring_style: str = "",
+        tick_len: int = 12,
+        tick_width: int = 3,
     ) -> bytes:
         fp = font_pts or {}
         pos = positions or {}
@@ -206,7 +216,22 @@ class HydroShift2LcdEngine:
         pump_pct = max(0.0, min(1.0, (pump_rpm - 1500.0) / 1800.0)) if pump_rpm > 0 else 0.0; liq_pct = max(0.0, min(1.0, (coolant_c - 20.0) / 35.0)) if coolant_c > 0 else 0.0
 
         box = (14, 14, 466, 466)
-        if not split_rings:
+        r_style = ring_style or ("dual_arcs" if split_rings else "solid_ring")
+        if r_style in GAUGE_STYLE_KEYS:
+            n_pct = cpu_pct if "CPU" in arc_mode else (gpu_pct if "GPU" in arc_mode else (pump_pct if "Pump" in arc_mode else (liq_pct if "Coolant" in arc_mode else max(cpu_pct, gpu_pct))))
+            draw_special_gauge(draw, 480, r_style, pct=n_pct, tick_len=int(tick_len), tick_width=int(tick_width), needle_color=tuple(cols.get("Tick Color", c_left)), ring_color=c_left, label_text=arc_mode)
+        elif r_style == "minimal_ticks":
+            cx = cy = 240
+            rad = 226
+            t_l = max(4, min(48, int(tick_len)))
+            t_w = max(1, min(16, int(tick_width)))
+            c_tick = tuple(cols.get("Tick Color", c_left))
+            for deg in range(0, 360, 15):
+                a = math.radians(deg)
+                x1, y1 = cx + int((rad - t_l) * math.cos(a)), cy + int((rad - t_l) * math.sin(a))
+                x2, y2 = cx + int(rad * math.cos(a)), cy + int(rad * math.sin(a))
+                draw.line((x1, y1, x2, y2), fill=c_tick, width=t_w)
+        elif not split_rings:
             draw.ellipse(box, outline=(28, 38, 54), width=18)
             s_pct = (
                 cpu_pct
@@ -244,6 +269,11 @@ class HydroShift2LcdEngine:
         draw.text((int(x_pump), int(y_pump)), f"PUMP {pump_rpm}", fill=c_pump, font=_font(pt_pump), anchor="mm")
         draw.text((int(x_clk), int(y_clk)), datetime.datetime.now().strftime("%I:%M %p"), fill=c_clk, font=_font(pt_clk), anchor="mm")
         if show_coolant: draw.text((int(x_liq), int(y_liq)), f"LIQ {coolant_c:.0f}°" if coolant_c > 0 else "LIQ --", fill=c_liq, font=_font(pt_liq), anchor="mm")
+        for lbl_k, val_txt, def_xy, def_col in (extra_items or ()):
+            ex_x, ex_y = pos.get(lbl_k, def_xy)
+            ex_pt = int(fp.get(lbl_k, 18))
+            ex_col = tuple(cols.get(lbl_k, def_col))
+            draw.text((int(ex_x), int(ex_y)), str(val_txt), fill=ex_col, font=_font(ex_pt), anchor="mm")
         if rotation:
             img = img.rotate(-rotation, expand=False)
         buf = io.BytesIO()
