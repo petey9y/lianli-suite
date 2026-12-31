@@ -1,6 +1,6 @@
 # Maintainer: Gary C <casper1922@proton.me>
 pkgname=lianli-suite
-pkgver=1.0.0
+pkgver=1.1.0
 pkgrel=1
 pkgdesc="Direct USB/RF Fan, RGB & Dual LCD Controller for Lian Li Wireless Devices"
 arch=('x86_64')
