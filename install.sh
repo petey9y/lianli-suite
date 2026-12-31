@@ -13,7 +13,8 @@ echo "==> Installing Lian Li Suite for Linux from: $SCRIPT_DIR"
 # 1. Install Python dependencies across Arch/CachyOS, Debian/Ubuntu, or Fedora
 if command -v pacman >/dev/null 2>&1; then
     echo "==> Detected Arch / CachyOS (pacman)..."
-    sudo pacman -S --needed --noconfirm python-pyqt6 python-pyusb python-pycryptodome python-pillow python-dasbus ffmpeg
+    _FFMPEG=""; command -v ffmpeg >/dev/null 2>&1 || _FFMPEG="ffmpeg"
+    sudo pacman -S --needed --noconfirm python-pyqt6 python-pyusb python-pycryptodome python-pillow python-dasbus $_FFMPEG
 elif command -v apt-get >/dev/null 2>&1; then
     echo "==> Detected Debian / Ubuntu (apt)..."
     sudo apt-get update

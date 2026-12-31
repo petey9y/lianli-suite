@@ -650,12 +650,12 @@ class ThemeDesignerWidget(QWidget):
         self.watch_dial_cb = QComboBox()
         self._watch_dials = [
             ("None (Custom)", ""),
-            ("Royal Geneva Gold", "/home/lnx/lianli-suite/watch_dials/royal_geneva_gold.png"),
-            ("Tourbillon Midnight", "/home/lnx/lianli-suite/watch_dials/tourbillon_midnight.png"),
-            ("Diver 300M Lume", "/home/lnx/lianli-suite/watch_dials/diver_300m_lume.png"),
-            ("Aviator Titanium", "/home/lnx/lianli-suite/watch_dials/aviator_titanium.png"),
-            ("Carrera Carbon", "/home/lnx/lianli-suite/watch_dials/carrera_carbon.png"),
-            ("Moonphase Silver", "/home/lnx/lianli-suite/watch_dials/moonphase_silver.png"),
+            ("Royal Geneva Gold", str(pathlib.Path(__file__).resolve().parent / "watch_dials" / "royal_geneva_gold.png")),
+            ("Tourbillon Midnight", str(pathlib.Path(__file__).resolve().parent / "watch_dials" / "tourbillon_midnight.png")),
+            ("Diver 300M Lume", str(pathlib.Path(__file__).resolve().parent / "watch_dials" / "diver_300m_lume.png")),
+            ("Aviator Titanium", str(pathlib.Path(__file__).resolve().parent / "watch_dials" / "aviator_titanium.png")),
+            ("Carrera Carbon", str(pathlib.Path(__file__).resolve().parent / "watch_dials" / "carrera_carbon.png")),
+            ("Moonphase Silver", str(pathlib.Path(__file__).resolve().parent / "watch_dials" / "moonphase_silver.png")),
         ]
         self.watch_dial_cb.addItems([x[0] for x in self._watch_dials])
         cur_img = str(self.cur_theme.get("bg_image", ""))

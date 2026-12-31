@@ -27,7 +27,7 @@ package() {
     cd "$srcdir/${pkgname}-${pkgver}"
 
     install -d "$pkgdir/usr/share/lianli-suite"
-    cp -r *.py *.so *.svg *.png LICENSE "$pkgdir/usr/share/lianli-suite/"
+    cp -r *.py *.so *.svg *.png watch_dials LICENSE "$pkgdir/usr/share/lianli-suite/"
 
     install -d "$pkgdir/usr/bin"
     printf '#!/bin/sh\nexec /usr/bin/python3 /usr/share/lianli-suite/main.py "$@"\n' > "$pkgdir/usr/bin/lianli-suite"
