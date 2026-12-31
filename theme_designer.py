@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-import copy, datetime, io, json, math, pathlib
+import copy, datetime, io, json, math, os, pathlib, subprocess, time
 from PIL import Image, ImageDraw, ImageFont
 from PyQt6.QtCore import Qt, QPointF, pyqtSignal
 from PyQt6.QtGui import QColor, QImage, QPainter, QPainterPath, QPen, QPixmap
 from PyQt6.QtWidgets import (
     QCheckBox, QColorDialog, QComboBox, QFileDialog, QGroupBox,
-    QHBoxLayout, QInputDialog, QLabel, QLineEdit, QPushButton,
-    QSlider, QVBoxLayout, QWidget,
+    QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMessageBox, QPushButton,
+    QVBoxLayout, QWidget,
 )
 
 THEMES_DIR = pathlib.Path.home() / ".config" / "lianli-suite" / "custom_themes"
@@ -40,6 +40,19 @@ def default_theme(size: int = 480) -> dict:
             "pump": {"label": "Pump RPM", "text": "PUMP {pump}", "x": cx, "y": int(round(268 * s)), "size": max(10, int(round(24 * s))), "color": list((74, 222, 128)), "visible": True},
             "liquid": {"label": "Liquid Temp", "text": "LIQ {liq}", "x": cx, "y": int(round(314 * s)), "size": max(10, int(round(22 * s))), "color": list((34, 211, 238)), "visible": True},
             "clock": {"label": "Clock", "text": "{clock}", "x": cx, "y": int(round(372 * s)), "size": max(10, int(round(26 * s))), "color": list((250, 204, 21)), "visible": True},
+            "coolant_extra": {"label": "Coolant Temp", "text": "COOL {coolant}", "x": cx, "y": int(round(344 * s)), "size": max(10, int(round(20 * s))), "color": list((34, 211, 238)), "visible": False},
+            "cpu_freq": {"label": "CPU Freq", "text": "CPU {cpu_freq}", "x": int(round(145 * s)), "y": int(round(212 * s)), "size": max(10, int(round(18 * s))), "color": list((125, 211, 252)), "visible": False},
+            "gpu_freq": {"label": "GPU Freq", "text": "GPU {gpu_freq}", "x": int(round(335 * s)), "y": int(round(212 * s)), "size": max(10, int(round(18 * s))), "color": list((216, 180, 254)), "visible": False},
+            "ram_used": {"label": "RAM Used", "text": "RAM {ram_used}", "x": int(round(150 * s)), "y": int(round(292 * s)), "size": max(10, int(round(18 * s))), "color": list((74, 222, 128)), "visible": False},
+            "ram_avail": {"label": "RAM Avail", "text": "FREE {ram_avail}", "x": int(round(330 * s)), "y": int(round(292 * s)), "size": max(10, int(round(18 * s))), "color": list((167, 243, 208)), "visible": False},
+            "ram_freq": {"label": "RAM Freq", "text": "MEM {ram_freq}", "x": cx, "y": int(round(292 * s)), "size": max(10, int(round(18 * s))), "color": list((94, 234, 212)), "visible": False},
+            "cpu_load": {"label": "CPU Load %", "text": "CPU {cpu_load}", "x": int(round(145 * s)), "y": int(round(98 * s)), "size": max(10, int(round(18 * s))), "color": list((56, 189, 248)), "visible": False},
+            "gpu_load": {"label": "GPU Load %", "text": "GPU {gpu_load}", "x": int(round(335 * s)), "y": int(round(98 * s)), "size": max(10, int(round(18 * s))), "color": list((192, 132, 252)), "visible": False},
+            "vram_used": {"label": "VRAM Used", "text": "VRAM {vram_used}", "x": int(round(335 * s)), "y": int(round(338 * s)), "size": max(10, int(round(18 * s))), "color": list((244, 114, 182)), "visible": False},
+            "cpu_power": {"label": "CPU Power", "text": "CPU {cpu_power}", "x": int(round(145 * s)), "y": int(round(338 * s)), "size": max(10, int(round(18 * s))), "color": list((251, 191, 36)), "visible": False},
+            "gpu_power": {"label": "GPU Power", "text": "GPU {gpu_power}", "x": int(round(335 * s)), "y": int(round(366 * s)), "size": max(10, int(round(18 * s))), "color": list((251, 146, 60)), "visible": False},
+            "swap_used": {"label": "Swap Used", "text": "SWAP {swap_used}", "x": int(round(145 * s)), "y": int(round(366 * s)), "size": max(10, int(round(18 * s))), "color": list((148, 163, 184)), "visible": False},
+            "uptime": {"label": "Uptime", "text": "UP {uptime}", "x": cx, "y": int(round(408 * s)), "size": max(10, int(round(16 * s))), "color": list((148, 163, 184)), "visible": False},
         },
     }
 
@@ -82,6 +95,73 @@ BUILTIN_TEMPLATES = {
 }
 
 
+_TELEM_CACHE = {"ts": 0.0, "data": {}, "ram_freq": None, "rapl_prev": None}
+EXTRA_TELEM_KEYS = ["coolant_extra", "cpu_freq", "gpu_freq", "ram_used", "ram_avail", "ram_freq", "cpu_load", "gpu_load", "vram_used", "cpu_power", "gpu_power", "swap_used", "uptime"]
+def _detect_ram_freq() -> str:
+    if _TELEM_CACHE["ram_freq"] is not None: return _TELEM_CACHE["ram_freq"]
+    for cmd in (["lshw", "-short", "-C", "memory"], ["udevadm", "info", "--export-db"]):
+        try:
+            out = subprocess.check_output(cmd, stderr=subprocess.DEVNULL, text=True, timeout=1.5)
+            for ln in out.splitlines():
+                if "SPEED_MTS=" in ln:
+                    v = ln.split("=", 1)[1].strip()
+                    if v.isdigit() and int(v) > 0: _TELEM_CACHE["ram_freq"] = f"{v} MT/s"; return _TELEM_CACHE["ram_freq"]
+                if "MT/s" in ln or "MHz" in ln:
+                    for tok in ln.split():
+                        if tok.isdigit() and int(tok) >= 800: _TELEM_CACHE["ram_freq"] = f"{tok} MT/s"; return _TELEM_CACHE["ram_freq"]
+        except Exception: pass
+    _TELEM_CACHE["ram_freq"] = "DDR5/DDR4"; return _TELEM_CACHE["ram_freq"]
+def _get_extra_telemetry() -> dict:
+    now = time.monotonic()
+    if now - _TELEM_CACHE["ts"] < 1.0 and _TELEM_CACHE["data"]: return _TELEM_CACHE["data"]
+    d = {"{cpu_freq}": "-- GHz", "{gpu_freq}": "-- MHz", "{ram_used}": "-- GB", "{ram_avail}": "-- GB", "{ram_freq}": _detect_ram_freq(), "{cpu_load}": "--%", "{gpu_load}": "--%", "{vram_used}": "-- GB", "{cpu_power}": "-- W", "{gpu_power}": "-- W", "{swap_used}": "-- GB", "{uptime}": "--"}
+    try:
+        freqs = [int(p.read_text().strip()) for p in pathlib.Path("/sys/devices/system/cpu").glob("cpu[0-9]*/cpufreq/scaling_cur_freq")]
+        if freqs: d["{cpu_freq}"] = f"{(sum(freqs) / len(freqs)) / 1_000_000.0:.2f} GHz"
+    except Exception: pass
+    try:
+        mem = {ln.split()[0].rstrip(":"): int(ln.split()[1]) for ln in pathlib.Path("/proc/meminfo").read_text().splitlines() if len(ln.split()) >= 2}
+        tot, avail = mem.get("MemTotal", 0), mem.get("MemAvailable", 0)
+        if tot > 0: d["{ram_used}"] = f"{(tot - avail) / 1048576.0:.1f} GB"; d["{ram_avail}"] = f"{avail / 1048576.0:.1f} GB"
+        d["{swap_used}"] = f"{max(0, mem.get('SwapTotal', 0) - mem.get('SwapFree', 0)) / 1048576.0:.1f} GB"
+    except Exception: pass
+    try:
+        la = float(pathlib.Path("/proc/loadavg").read_text().split()[0])
+        d["{cpu_load}"] = f"{min(100.0, (la / max(1, os.cpu_count() or 1)) * 100.0):.0f}%"
+    except Exception: pass
+    try:
+        up_s = int(float(pathlib.Path("/proc/uptime").read_text().split()[0])); hrs, rem = divmod(up_s, 3600)
+        d["{uptime}"] = f"{hrs}h {rem // 60:02d}m"
+    except Exception: pass
+    for card in sorted(pathlib.Path("/sys/class/drm").glob("card[0-9]*/device")):
+        try:
+            if (card / "gpu_busy_percent").exists(): d["{gpu_load}"] = f"{int((card / 'gpu_busy_percent').read_text().strip())}%"
+            if (card / "mem_info_vram_used").exists(): d["{vram_used}"] = f"{int((card / 'mem_info_vram_used').read_text().strip()) / (1024**3):.1f} GB"
+            if (card / "pp_dpm_sclk").exists():
+                for ln in (card / "pp_dpm_sclk").read_text().splitlines():
+                    if "*" in ln:
+                        mhz = "".join(c for c in ln.split(":")[1] if c.isdigit())
+                        if mhz: d["{gpu_freq}"] = f"{mhz} MHz"
+            for pwr_p in card.glob("hwmon/hwmon*/power1_average"):
+                uw = int(pwr_p.read_text().strip())
+                if uw > 0: d["{gpu_power}"] = f"{uw / 1_000_000.0:.0f} W"
+        except Exception: pass
+    if d["{gpu_freq}"] == "-- MHz":
+        try:
+            out = subprocess.check_output(["nvidia-smi", "--query-gpu=clocks.gr,utilization.gpu,memory.used,power.draw", "--format=csv,noheader,nounits"], stderr=subprocess.DEVNULL, text=True, timeout=0.8).strip()
+            if out:
+                gclk, gload, gmem, gpwr = [x.strip() for x in out.split(",")[:4]]
+                d["{gpu_freq}"] = f"{gclk} MHz"; d["{gpu_load}"] = f"{gload}%"; d["{vram_used}"] = f"{float(gmem) / 1024.0:.1f} GB"; d["{gpu_power}"] = f"{float(gpwr):.0f} W"
+        except Exception: pass
+    try:
+        rapl_p = pathlib.Path("/sys/class/powercap/intel-rapl:0/energy_uj")
+        if rapl_p.exists():
+            ej = int(rapl_p.read_text().strip()); prev = _TELEM_CACHE["rapl_prev"]; _TELEM_CACHE["rapl_prev"] = (now, ej)
+            if prev and now > prev[0] and ej >= prev[1]:
+                watts = ((ej - prev[1]) / 1_000_000.0) / (now - prev[0])
+                if 0.5 <= watts <= 500.0: d["{cpu_power}"] = f"{watts:.0f} W"
+    except Exception: pass
+    _TELEM_CACHE["ts"] = now; _TELEM_CACHE["data"] = d; return d
 def _load_font(px: int):
     for fp in (
         "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf",
@@ -181,6 +261,8 @@ def render_custom_theme_image(
         "{pump}": f"{int(pump_rpm)}",
         "{liq}": f"{coolant_c:.0f}°" if coolant_c > 0 else "--",
         "{clock}": now_s,
+        "{coolant}": f"{coolant_c:.0f}°" if coolant_c > 0 else "--",
+        **_get_extra_telemetry(),
     }
 
     for k, el in theme.get("elements", {}).items():
@@ -346,18 +428,21 @@ class ThemeDesignerWidget(QWidget):
         body.addLayout(left_col)
 
         ctrl = QVBoxLayout()
+        sub_btn_qss = "QPushButton{background:#334155;color:#f8fafc;border:1px solid #475569;border-radius:6px;padding:6px 10px;font-weight:bold}QPushButton:hover{background:#475569;border-color:#38bdf8}"
         bg_r1 = QHBoxLayout()
         bgl = QLabel("Background"); bgl.setFixedWidth(78); bgl.setStyleSheet("font-size:12px;color:#cbd5e1;background:transparent")
         self.bg_mode_cb = QComboBox()
-        self.bg_mode_cb.addItems(["Gradient", "Solid Color", "Custom Wallpaper Image"])
-        self.bg_mode_cb.setCurrentIndex({"gradient": 0, "solid": 1, "image": 2}.get(self.cur_theme.get("bg_mode", "gradient"), 0))
+        self.bg_mode_cb.addItems(["Solid Color", "Gradient", "Custom Wallpaper Image"])
+        self.bg_mode_cb.setCurrentIndex({"solid": 0, "gradient": 1, "image": 2}.get(self.cur_theme.get("bg_mode", "solid"), 0))
+        self.bg_mode_cb.setFixedWidth(225)
         self.bg_mode_cb.currentIndexChanged.connect(self._on_bg_mode_changed)
-        bg_r1.addWidget(bgl); bg_r1.addWidget(self.bg_mode_cb, 1); ctrl.addLayout(bg_r1)
+        bg_r1.addWidget(bgl); bg_r1.addWidget(self.bg_mode_cb); bg_r1.addStretch(1); ctrl.addLayout(bg_r1)
 
+        self._theme_col_btns = {}
         bg_r2 = QHBoxLayout()
         for lbl, fld in (("Color 1", "bg_color1"), ("Color 2", "bg_color2")):
-            b = QPushButton(lbl); b.clicked.connect(lambda _=False, f=fld: self._pick_theme_color(f)); bg_r2.addWidget(b)
-        img_b = QPushButton("Pick Image..."); img_b.clicked.connect(self._pick_bg_image); bg_r2.addWidget(img_b)
+            b = QPushButton(lbl); b.clicked.connect(lambda _=False, f=fld: self._pick_theme_color(f)); bg_r2.addWidget(b); self._theme_col_btns[fld] = b
+        self.img_b = QPushButton("Pick Image..."); self.img_b.clicked.connect(self._pick_bg_image); bg_r2.addWidget(self.img_b)
         ctrl.addLayout(bg_r2)
 
         rg_r1 = QHBoxLayout()
@@ -365,12 +450,13 @@ class ThemeDesignerWidget(QWidget):
         self.ring_cb = QComboBox()
         self.ring_cb.addItems(["Dual CPU/GPU Arcs", "Full 360° Ring", "Minimal Ticks", "None"])
         self.ring_cb.setCurrentIndex({"dual_arcs": 0, "full_ring": 1, "minimal_ticks": 2, "none": 3}.get(self.cur_theme.get("ring_style", "dual_arcs"), 0))
+        self.ring_cb.setFixedWidth(185)
         self.ring_cb.currentIndexChanged.connect(self._on_ring_changed)
-        rg_r1.addWidget(rgl); rg_r1.addWidget(self.ring_cb, 1); ctrl.addLayout(rg_r1)
+        rg_r1.addWidget(rgl); rg_r1.addWidget(self.ring_cb); rg_r1.addStretch(1); ctrl.addLayout(rg_r1)
 
         rg_r2 = QHBoxLayout()
         for lbl, fld in (("Left Arc Color", "ring_left_color"), ("Right Arc Color", "ring_right_color")):
-            b = QPushButton(lbl); b.clicked.connect(lambda _=False, f=fld: self._pick_theme_color(f)); rg_r2.addWidget(b)
+            b = QPushButton(lbl); b.clicked.connect(lambda _=False, f=fld: self._pick_theme_color(f)); rg_r2.addWidget(b); self._theme_col_btns[fld] = b
         self.div_chk = QCheckBox("Dividers"); self.div_chk.setChecked(bool(self.cur_theme.get("show_dividers", True)))
         self.div_chk.toggled.connect(self._on_div_toggled); rg_r2.addWidget(self.div_chk)
         ctrl.addLayout(rg_r2)
@@ -380,27 +466,65 @@ class ThemeDesignerWidget(QWidget):
         self.el_cb = QComboBox()
         self._el_keys = list(self.cur_theme["elements"].keys())
         self.el_cb.addItems([self.cur_theme["elements"][k]["label"] for k in self._el_keys])
+        self.el_cb.setFixedWidth(165)
         self.el_cb.currentIndexChanged.connect(self._on_el_combo_changed)
         self.el_vis_chk = QCheckBox("Visible"); self.el_vis_chk.setChecked(True); self.el_vis_chk.toggled.connect(self._on_el_vis_toggled)
-        el_r1.addWidget(ell); el_r1.addWidget(self.el_cb, 1); el_r1.addWidget(self.el_vis_chk); ctrl.addLayout(el_r1)
+        el_r1.addWidget(ell); el_r1.addWidget(self.el_cb); el_r1.addStretch(1); el_r1.addWidget(self.el_vis_chk); ctrl.addLayout(el_r1)
 
         el_r2 = QHBoxLayout()
         txl = QLabel("Text"); txl.setFixedWidth(78); txl.setStyleSheet("font-size:12px;color:#cbd5e1;background:transparent")
         self.el_text_ed = QLineEdit(); self.el_text_ed.textEdited.connect(self._on_el_text_edited)
-        el_col_b = QPushButton("Text Color"); el_col_b.clicked.connect(self._pick_el_color)
-        el_r2.addWidget(txl); el_r2.addWidget(self.el_text_ed, 1); el_r2.addWidget(el_col_b); ctrl.addLayout(el_r2)
+        self.el_col_btn = QPushButton("Text Color"); self.el_col_btn.clicked.connect(self._pick_el_color)
+        el_r2.addWidget(txl); el_r2.addWidget(self.el_text_ed, 1); el_r2.addWidget(self.el_col_btn); ctrl.addLayout(el_r2)
 
-        el_r3 = QHBoxLayout()
-        fzl = QLabel("Font Size"); fzl.setFixedWidth(78); fzl.setStyleSheet("font-size:12px;color:#cbd5e1;background:transparent")
-        self.el_sz_sl = QSlider(Qt.Orientation.Horizontal); self.el_sz_sl.setRange(10, 88)
-        self.el_sz_lbl = QLabel("24px"); self.el_sz_sl.valueChanged.connect(self._on_el_size_changed)
-        el_r3.addWidget(fzl); el_r3.addWidget(self.el_sz_sl, 1); el_r3.addWidget(self.el_sz_lbl); ctrl.addLayout(el_r3)
+        el_adj = QHBoxLayout()
+        lbl_col = QVBoxLayout(); lbl_col.setSpacing(8)
+        el_labels = [self.cur_theme["elements"][k]["label"] for k in self._el_keys]
+        self.el_font_cb = QComboBox(); self.el_font_cb.setFixedWidth(130); self.el_font_cb.setFixedHeight(32)
+        self.el_font_cb.addItems(el_labels); self.el_font_cb.currentIndexChanged.connect(self._on_el_combo_changed)
+        self.el_pos_cb = QComboBox(); self.el_pos_cb.setFixedWidth(130); self.el_pos_cb.setFixedHeight(32)
+        self.el_pos_cb.addItems(el_labels); self.el_pos_cb.currentIndexChanged.connect(self._on_el_combo_changed)
+        lbl_col.addWidget(self.el_font_cb); lbl_col.addWidget(self.el_pos_cb)
+
+        btn_col = QVBoxLayout(); btn_col.setSpacing(8)
+        pt_row = QHBoxLayout(); pt_row.addStretch(1)
+        pt_qss = "background:#334155;color:#f8fafc;font-size:22px;font-weight:bold;padding:0px;padding-bottom:2px"
+        self.el_font_minus_btn = QPushButton("−"); self.el_font_minus_btn.setFixedSize(36, 32); self.el_font_minus_btn.setStyleSheet(pt_qss)
+        self.el_font_minus_btn.clicked.connect(lambda: self._step_selected_el_size(-2))
+        self.el_sz_lbl = QLabel("24 pt"); self.el_sz_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter); self.el_sz_lbl.setFixedWidth(54)
+        self.el_sz_lbl.setStyleSheet("font-size:13px;font-weight:bold;color:#38bdf8;background:transparent")
+        self.el_font_plus_btn = QPushButton("+"); self.el_font_plus_btn.setFixedSize(36, 32); self.el_font_plus_btn.setStyleSheet(pt_qss)
+        self.el_font_plus_btn.clicked.connect(lambda: self._step_selected_el_size(2))
+        pt_row.addWidget(self.el_font_minus_btn); pt_row.addWidget(self.el_sz_lbl); pt_row.addWidget(self.el_font_plus_btn); pt_row.addStretch(1)
+
+        pos_row = QHBoxLayout(); pos_row.addSpacing(61)
+        pos_qss = "background:#334155;color:#f8fafc;font-size:15px;padding:0px"
+        for sym, dx, dy in (("◀", -4, 0), ("▶", 4, 0), ("▲", 0, -4), ("▼", 0, 4)):
+            b = QPushButton(sym); b.setFixedSize(34, 32); b.setStyleSheet(pos_qss)
+            b.clicked.connect(lambda _=False, x=dx, y=dy: self._nudge_selected_el(x, y))
+            pos_row.addWidget(b)
+        self.el_pos_lbl = QLabel("140, 120"); self.el_pos_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter); self.el_pos_lbl.setFixedWidth(58)
+        self.el_pos_lbl.setStyleSheet("font-size:11px;font-weight:bold;color:#38bdf8;background:transparent")
+        pos_row.addWidget(self.el_pos_lbl); pos_row.addStretch(1)
+
+        btn_col.addLayout(pt_row); btn_col.addLayout(pos_row)
+        r_lbl_col = QVBoxLayout(); r_lbl_col.setSpacing(8)
+        self._ensure_extra_elements()
+        extra_labels = [self.cur_theme["elements"][k]["label"] for k in EXTRA_TELEM_KEYS if k in self.cur_theme["elements"]]
+        self.el_extra_top_cb = QComboBox(); self.el_extra_top_cb.setFixedWidth(130); self.el_extra_top_cb.setFixedHeight(32)
+        self.el_extra_top_cb.addItems(extra_labels); self.el_extra_top_cb.currentIndexChanged.connect(self._on_extra_combo_changed)
+        self.el_extra_bot_cb = QComboBox(); self.el_extra_bot_cb.setFixedWidth(130); self.el_extra_bot_cb.setFixedHeight(32)
+        self.el_extra_bot_cb.addItems(extra_labels); self.el_extra_bot_cb.currentIndexChanged.connect(self._on_extra_combo_changed)
+        r_lbl_col.addWidget(self.el_extra_top_cb); r_lbl_col.addWidget(self.el_extra_bot_cb)
+        el_adj.addLayout(lbl_col); el_adj.addSpacing(12); el_adj.addLayout(btn_col); el_adj.addSpacing(56); el_adj.addLayout(r_lbl_col); el_adj.addStretch(1)
+        ctrl.addLayout(el_adj)
 
         sv_r = QHBoxLayout()
         self.saved_cb = QComboBox(); self._reload_saved_themes_list()
-        load_b = QPushButton("Load"); load_b.clicked.connect(self._load_selected_saved_theme)
-        save_b = QPushButton("Save Theme As..."); save_b.setStyleSheet("background:#0284c7;color:#fff;font-weight:bold"); save_b.clicked.connect(self._save_theme_as)
-        sv_r.addWidget(self.saved_cb, 1); sv_r.addWidget(load_b); sv_r.addWidget(save_b); ctrl.addLayout(sv_r)
+        load_b = QPushButton("Load"); load_b.setStyleSheet(sub_btn_qss); load_b.clicked.connect(self._load_selected_saved_theme)
+        save_b = QPushButton("Save Theme As..."); save_b.setStyleSheet("QPushButton{background:#0284c7;color:#fff;border:1px solid #38bdf8;border-radius:6px;padding:6px 10px;font-weight:bold}QPushButton:hover{background:#0369a1}"); save_b.clicked.connect(self._save_theme_as)
+        del_b = QPushButton("Delete"); del_b.setStyleSheet("QPushButton{background:#dc2626;color:#fff;border:1px solid #f87171;border-radius:6px;padding:6px 10px;font-weight:bold}QPushButton:hover{background:#b91c1c}"); del_b.clicked.connect(self._delete_selected_saved_theme)
+        sv_r.addWidget(self.saved_cb, 1); sv_r.addWidget(load_b); sv_r.addWidget(save_b); sv_r.addWidget(del_b); ctrl.addLayout(sv_r)
 
         ap_r = QHBoxLayout()
         ah2 = QPushButton("Apply 480×480 AIO"); ah2.setStyleSheet("background:#16a34a;color:#fff;font-weight:bold;padding:8px"); ah2.clicked.connect(self._apply_to_h2)
@@ -408,7 +532,24 @@ class ThemeDesignerWidget(QWidget):
         ap_r.addWidget(ah2, 1); ap_r.addWidget(atl, 1); ctrl.addLayout(ap_r)
 
         ctrl.addStretch(1); body.addLayout(ctrl, 1); v.addLayout(body); lay.addWidget(box)
+        self._sync_theme_color_btns()
         self._sync_el_controls("cpu_val")
+
+    @staticmethod
+    def _tint_btn(btn: QPushButton, rgb):
+        r, g, b = int(rgb[0]), int(rgb[1]), int(rgb[2])
+        hx = f"#{r:02x}{g:02x}{b:02x}"
+        fg = "#0f172a" if (r * 0.299 + g * 0.587 + b * 0.114) > 150 else "#f8fafc"
+        btn.setStyleSheet(f"QPushButton{{background:{hx};color:{fg};border:1px solid #94a3b8;border-radius:6px;padding:6px 10px;font-weight:bold}}QPushButton:hover{{border-color:#38bdf8}}")
+
+    def _sync_theme_color_btns(self):
+        defaults = {"bg_color1": (15, 23, 42), "bg_color2": (30, 41, 59), "ring_left_color": (0, 180, 255), "ring_right_color": (168, 85, 247)}
+        for fld, btn in getattr(self, "_theme_col_btns", {}).items():
+            self._tint_btn(btn, self.cur_theme.get(fld, defaults[fld]))
+        if hasattr(self, "img_b"):
+            has_img = bool(self.cur_theme.get("bg_image")) and self.cur_theme.get("bg_mode") == "image"
+            bg_hex = "#16a34a" if has_img else "#7c3aed"
+            self.img_b.setStyleSheet(f"QPushButton{{background:{bg_hex};color:#fff;border:1px solid #94a3b8;border-radius:6px;padding:6px 10px;font-weight:bold}}QPushButton:hover{{border-color:#38bdf8}}")
 
     def _persist_draft(self):
         self.suite.state["theme_designer_draft"] = copy.deepcopy(self.cur_theme)
@@ -424,25 +565,25 @@ class ThemeDesignerWidget(QWidget):
         new_sz, old_sz = (480 if idx == 0 else 400), int(self.cur_theme.get("size", 480))
         if new_sz != old_sz:
             self.cur_theme = self._scaled_copy(new_sz)
-            self.canvas.set_theme(self.cur_theme); self._sync_el_controls(self.canvas.selected_key); self._persist_draft()
+            self.canvas.set_theme(self.cur_theme); self._sync_theme_color_btns(); self._sync_el_controls(self.canvas.selected_key); self._persist_draft()
 
     def _on_template_selected(self, name: str):
         if name in BUILTIN_TEMPLATES:
             self.cur_theme = BUILTIN_TEMPLATES[name](480 if self.screen_cb.currentIndex() == 0 else 400)
-            self.canvas.set_theme(self.cur_theme); self._sync_el_controls(self.canvas.selected_key); self._persist_draft()
+            self.canvas.set_theme(self.cur_theme); self._sync_theme_color_btns(); self._sync_el_controls(self.canvas.selected_key); self._persist_draft()
 
     def _on_bg_mode_changed(self, idx: int):
-        self.cur_theme["bg_mode"] = ("gradient", "solid", "image")[idx]; self.canvas.update(); self._persist_draft()
+        self.cur_theme["bg_mode"] = ("solid", "gradient", "image")[idx]; self._sync_theme_color_btns(); self.canvas.update(); self._persist_draft()
 
     def _pick_theme_color(self, field: str):
         col = QColorDialog.getColor(QColor(*self.cur_theme.get(field, [15, 23, 42])), self, f"Pick {field}")
         if col.isValid():
-            self.cur_theme[field] = [col.red(), col.green(), col.blue()]; self.canvas.update(); self._persist_draft()
+            self.cur_theme[field] = [col.red(), col.green(), col.blue()]; self._sync_theme_color_btns(); self.canvas.update(); self._persist_draft()
 
     def _pick_bg_image(self):
         fn, _ = QFileDialog.getOpenFileName(self, "Select Wallpaper Image", str(pathlib.Path.home()), "Images (*.png *.jpg *.jpeg *.webp)")
         if fn:
-            self.cur_theme["bg_image"] = fn; self.cur_theme["bg_mode"] = "image"; self.bg_mode_cb.setCurrentIndex(2); self.canvas.update(); self._persist_draft()
+            self.cur_theme["bg_image"] = fn; self.cur_theme["bg_mode"] = "image"; self.bg_mode_cb.setCurrentIndex(2); self._sync_theme_color_btns(); self.canvas.update(); self._persist_draft()
 
     def _on_ring_changed(self, idx: int):
         self.cur_theme["ring_style"] = ("dual_arcs", "full_ring", "minimal_ticks", "none")[idx]; self.canvas.update(); self._persist_draft()
@@ -450,19 +591,41 @@ class ThemeDesignerWidget(QWidget):
     def _on_div_toggled(self, chk: bool):
         self.cur_theme["show_dividers"] = bool(chk); self.canvas.update(); self._persist_draft()
 
+    def _ensure_extra_elements(self):
+        base = default_theme(int(self.cur_theme.get("size", 480)))["elements"]
+        els = self.cur_theme.setdefault("elements", {})
+        for k, v in base.items():
+            if k not in els: els[k] = copy.deepcopy(v)
     def _on_el_combo_changed(self, idx: int):
         if 0 <= idx < len(self._el_keys):
+            self._ensure_extra_elements()
             self.canvas.selected_key = self._el_keys[idx]; self.canvas.update(); self._sync_el_controls(self.canvas.selected_key)
+    def _on_extra_combo_changed(self, idx: int):
+        avail = [k for k in EXTRA_TELEM_KEYS if k in default_theme(480)["elements"]]
+        if 0 <= idx < len(avail):
+            self._ensure_extra_elements(); k = avail[idx]
+            self.cur_theme["elements"][k]["visible"] = True; self.canvas.selected_key = k
+            self._sync_el_controls(k); self.canvas.update(); self._persist_draft()
 
     def _sync_el_controls(self, key: str):
         if key not in self.cur_theme.get("elements", {}): return
         if key in self._el_keys:
-            self.el_cb.blockSignals(True); self.el_cb.setCurrentIndex(self._el_keys.index(key)); self.el_cb.blockSignals(False)
+            idx = self._el_keys.index(key)
+            for cb in (self.el_cb, getattr(self, "el_font_cb", None), getattr(self, "el_pos_cb", None)):
+                if cb is not None:
+                    cb.blockSignals(True); cb.setCurrentIndex(idx); cb.blockSignals(False)
+        avail = [k for k in EXTRA_TELEM_KEYS if k in default_theme(480)["elements"]]
+        if key in avail:
+            eidx = avail.index(key)
+            for cb in (getattr(self, "el_extra_top_cb", None), getattr(self, "el_extra_bot_cb", None)):
+                if cb is not None: cb.blockSignals(True); cb.setCurrentIndex(eidx); cb.blockSignals(False)
         el = self.cur_theme["elements"][key]
         self.el_vis_chk.blockSignals(True); self.el_vis_chk.setChecked(bool(el.get("visible", True))); self.el_vis_chk.blockSignals(False)
         self.el_text_ed.blockSignals(True); self.el_text_ed.setText(str(el.get("text", ""))); self.el_text_ed.blockSignals(False)
-        self.el_sz_sl.blockSignals(True); self.el_sz_sl.setValue(int(el.get("size", 22))); self.el_sz_sl.blockSignals(False)
-        self.el_sz_lbl.setText(f"{int(el.get('size', 22))}px")
+        if hasattr(self, "el_col_btn"): self._tint_btn(self.el_col_btn, el.get("color", [248, 250, 252]))
+        self.el_sz_lbl.setText(f"{int(el.get('size', 22))} pt")
+        if hasattr(self, "el_pos_lbl"):
+            self.el_pos_lbl.setText(f"{int(el.get('x', 0))}, {int(el.get('y', 0))}")
 
     def _on_el_vis_toggled(self, chk: bool):
         k = self.canvas.selected_key
@@ -476,11 +639,23 @@ class ThemeDesignerWidget(QWidget):
         k = self.canvas.selected_key
         if k in self.cur_theme["elements"]:
             col = QColorDialog.getColor(QColor(*self.cur_theme["elements"][k].get("color", [248, 250, 252])), self, "Pick Text Color")
-            if col.isValid(): self.cur_theme["elements"][k]["color"] = [col.red(), col.green(), col.blue()]; self.canvas.update(); self._persist_draft()
+            if col.isValid(): self.cur_theme["elements"][k]["color"] = [col.red(), col.green(), col.blue()]; self._tint_btn(self.el_col_btn, self.cur_theme["elements"][k]["color"]); self.canvas.update(); self._persist_draft()
 
-    def _on_el_size_changed(self, val: int):
+    def _nudge_selected_el(self, dx: int, dy: int):
         k = self.canvas.selected_key
-        if k in self.cur_theme["elements"]: self.cur_theme["elements"][k]["size"] = int(val); self.el_sz_lbl.setText(f"{int(val)}px"); self.canvas.update(); self._persist_draft()
+        if k in self.cur_theme["elements"]:
+            sz = int(self.cur_theme.get("size", 480))
+            el = self.cur_theme["elements"][k]
+            el["x"] = max(12, min(sz - 12, int(el.get("x", 0)) + dx))
+            el["y"] = max(12, min(sz - 12, int(el.get("y", 0)) + dy))
+            self._sync_el_controls(k); self.canvas.update(); self._persist_draft()
+
+    def _step_selected_el_size(self, delta: int):
+        k = self.canvas.selected_key
+        if k in self.cur_theme["elements"]:
+            el = self.cur_theme["elements"][k]
+            el["size"] = max(10, min(88, int(el.get("size", 22)) + delta))
+            self._sync_el_controls(k); self.canvas.update(); self._persist_draft()
 
     def _reload_saved_themes_list(self):
         self.saved_cb.clear()
@@ -500,8 +675,24 @@ class ThemeDesignerWidget(QWidget):
         if fp.exists():
             self.cur_theme = json.loads(fp.read_text())
             self.screen_cb.blockSignals(True); self.screen_cb.setCurrentIndex(0 if int(self.cur_theme.get("size", 480)) == 480 else 1); self.screen_cb.blockSignals(False); self.shape_cb.blockSignals(True); self.shape_cb.setCurrentIndex(1 if self.cur_theme.get("canvas_shape", "round") == "square" else 0); self.shape_cb.blockSignals(False)
-            self.canvas.set_theme(self.cur_theme); self._sync_el_controls(self.canvas.selected_key); self._persist_draft()
+            self.canvas.set_theme(self.cur_theme); self._sync_theme_color_btns(); self._sync_el_controls(self.canvas.selected_key); self._persist_draft()
             self.suite.show_status(f"Loaded custom theme '{fp.stem}' ✓")
+
+    def _delete_selected_saved_theme(self):
+        name = self.saved_cb.currentText()
+        fp = THEMES_DIR / f"{name}.json"
+        if fp.exists():
+            ans = QMessageBox.question(
+                self,
+                "Delete Custom Theme",
+                f"Delete saved theme '{name}'?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if ans == QMessageBox.StandardButton.Yes:
+                fp.unlink()
+                self._reload_saved_themes_list()
+                self.suite.show_status(f"Deleted custom theme '{name}' ✓")
 
     def _scaled_copy(self, target_sz: int) -> dict:
         th = copy.deepcopy(self.cur_theme)
