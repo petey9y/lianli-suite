@@ -1721,7 +1721,7 @@ class StandaloneSuite(QWidget):
             bv.addWidget(lbl)
             lay.addWidget(box)
 
-        lic_lbl = QLabel("Copyright © 2026 Gary Costigan • MIT License")
+        lic_lbl = QLabel("Copyright © 2026 Gary Costigan • GPL-3.0 License")
         lic_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
         lic_lbl.setStyleSheet("font-size:12px;font-weight:bold;color:#e2e8f0;margin-top:8px;background:transparent")
         lay.addWidget(lic_lbl)
