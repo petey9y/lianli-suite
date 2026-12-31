@@ -52,7 +52,7 @@ chmod +x install.sh
 
 ### Option 3: Release Tarball
 ```bash
-tar -xzvf lianli-suite-1.1.0.tar.gz
+tar -xzvf lianli-suite-1.2.0.tar.gz
 cd lianli-suite
 chmod +x install.sh
 ./install.sh
