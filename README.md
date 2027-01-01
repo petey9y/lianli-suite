@@ -14,6 +14,7 @@ Native Linux USB & 2.4 GHz L-Wireless Fan Curve, Hardware RGB, and Dual LCD Cont
 - **Hardware-Native 24-Frame RGB Engine:** `Static (Custom Colors)`, `Cycle All Effects` (`15s`–`10m`), `Rainbow Wave`, `Soft Rainbow`, `Moody Rainbow`, `Rainbow Swirl`, `Spectrum Cycle`, `Color Breathing`, `Meteor Chase`, `Neon Pulse (Cyberpunk)`, and `Dual-Tone Shift` with live **Effect Speed**, **Effect Brightness**, **Sync All Racks**, and per-rack **Reverse Direction** toggles.
 - **Per-Fan Individual RGB & Identify Fan:** Customize any individual fan across Center, Inner, and Outer zones or pulse any single fan blue to locate it inside your case.
 - **Interactive CPU Temp / RPM Graph Curves:** Drag control points, add/remove nodes (`3`–`8` points), run hardware min/max RPM calibration, and toggle per-rack **RPM Boost (+5%)**.
+- **Multi-Vendor Motherboard ARGB LED Strips (30+ FPS Direct HID):** Native USB HID support for **MSI Mystic Light**, **ASUS Aura USB**, **Gigabyte RGB Fusion 2.0**, and **ASRock Polychrome USB** plus **OpenRGB SDK (`127.0.0.1:6742`)** fallback and a 6-color custom pattern builder.
 - **Interactive LCD Theme Studio (`400×400` & `480×480`):** Drag-and-drop canvas designer with Round/Square shape support, custom wallpapers/gradients, outer rings, live sensor widgets, and Wayland screen mirroring.
 - **Desktop Integration:** System tray icon (`Show / Hide`, `Start Minimized to Tray`, clean `Quit`), `--show` flag, persistent window size/position, and headless `systemd` boot service.
 

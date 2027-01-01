@@ -35,6 +35,8 @@ SUBSYSTEM=="usb", ATTR{idVendor}=="1cbe", MODE="0666"
 SUBSYSTEM=="usb", ATTR{idVendor}=="1a86", MODE="0666"
 SUBSYSTEM=="hidraw", ATTRS{idVendor}=="1cbe", MODE="0666"
 SUBSYSTEM=="hidraw", ATTRS{idVendor}=="1a86", MODE="0666"
+KERNEL=="hidraw*", ENV{HID_ID}=="*00000DB0*|*00000B05*|*0000048D*|*000026CE*", MODE="0666"
+SUBSYSTEM=="usb", ATTR{idVendor}=="0db0", MODE="0666"
 UDEV
 sudo udevadm control --reload-rules && sudo udevadm trigger
 
