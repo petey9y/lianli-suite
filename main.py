@@ -1368,6 +1368,7 @@ class StandaloneSuite(QWidget):
                 "fonts": self.state.setdefault("tl_lcd_fonts", {"CPU Label": 22, "CPU Temp": 68, "GPU Label": 22, "GPU Temp": 68, "Pump RPM": 30, "Clock": 24}),
                 "positions": self.state.setdefault("tl_lcd_positions", copy.deepcopy(DEFAULT_STATE["tl_lcd_positions"])),
                 "colors": self.state.setdefault("tl_lcd_colors", copy.deepcopy(DEFAULT_STATE["tl_lcd_colors"])),
+                "extra_items": list(self.state.get("tl_lcd_extra_items", [])),
             }
         all_ex = self.state.setdefault("extra_tl_lcds", {})
         cfg = all_ex.setdefault(str(fan_idx + 1), {})
@@ -1393,6 +1394,7 @@ class StandaloneSuite(QWidget):
             self.state["tl_lcd_fonts"] = cfg["fonts"]
             self.state["tl_lcd_positions"] = cfg["positions"]
             self.state["tl_lcd_colors"] = cfg["colors"]
+            self.state["tl_lcd_extra_items"] = list(cfg.get("extra_items", []))
         else:
             self.state.setdefault("extra_tl_lcds", {})[str(fan_idx + 1)] = cfg
         save_state(self.state)
@@ -1604,6 +1606,8 @@ class StandaloneSuite(QWidget):
         self.tl_extra_bot_cb = QComboBox(); self.tl_extra_bot_cb.setFixedWidth(124); self.tl_extra_bot_cb.addItems(["None (Off)", "Coolant Temp", "CPU Freq", "GPU Freq", "RAM Used", "RAM Avail", "MB RAM Freq", "RAM MB °C", "VRAM Used", "VRAM Freq", "VRAM °C", "CPU Watts", "GPU Watts", "Swap Used"])
         if len(tl_saved_ex) > 1 and tl_saved_ex[1] in ["None (Off)", "Coolant Temp", "CPU Freq", "GPU Freq", "RAM Used", "RAM Avail", "MB RAM Freq", "RAM MB °C", "VRAM Used", "VRAM Freq", "VRAM °C", "CPU Watts", "GPU Watts", "Swap Used"]: self.tl_extra_bot_cb.setCurrentText(tl_saved_ex[1])
         self.tl_extra_bot_cb.currentTextChanged.connect(self.on_tl_extra_target_changed)
+        self.lcd_font_target.setEnabled(self.tl_extra_top_cb.currentText() == "None (Off)")
+        self.lcd_pos_target.setEnabled(self.tl_extra_bot_cb.currentText() == "None (Off)")
         r4.addWidget(self.lcd_pos_target); r4.addSpacing(16); r4.addWidget(self.tl_extra_bot_cb); r4.addSpacing(12); r4.addWidget(self.pos_left_btn)
         r4.addWidget(self.pos_right_btn)
         r4.addWidget(self.pos_up_btn)
@@ -2345,6 +2349,8 @@ class StandaloneSuite(QWidget):
         self.h2_extra_bot_cb = QComboBox(); self.h2_extra_bot_cb.setFixedWidth(124); self.h2_extra_bot_cb.addItems(["None (Off)", "Coolant Temp", "CPU Freq", "GPU Freq", "RAM Used", "RAM Avail", "MB RAM Freq", "RAM MB °C", "VRAM Used", "VRAM Freq", "VRAM °C", "SSD °C", "CPU Watts", "GPU Watts", "Swap Used"])
         if len(saved_ex) > 1 and saved_ex[1] in ["None (Off)", "Coolant Temp", "CPU Freq", "GPU Freq", "RAM Used", "RAM Avail", "MB RAM Freq", "RAM MB °C", "VRAM Used", "VRAM Freq", "VRAM °C", "SSD °C", "CPU Watts", "GPU Watts", "Swap Used"]: self.h2_extra_bot_cb.setCurrentText(saved_ex[1])
         self.h2_extra_bot_cb.currentTextChanged.connect(self.on_h2_extra_target_changed)
+        self.h2_font_target.setEnabled(self.h2_extra_top_cb.currentText() == "None (Off)")
+        self.h2_pos_target.setEnabled(self.h2_extra_bot_cb.currentText() == "None (Off)")
         for sym, dx, dy in (("◀", -4, 0), ("▶", 4, 0), ("▲", 0, -4), ("▼", 0, 4)):
             b = QPushButton(sym); b.setFixedSize(34, 32)
             b.setStyleSheet("background:#334155;color:#f8fafc;font-size:15px;padding:0px")
@@ -2441,11 +2447,18 @@ class StandaloneSuite(QWidget):
         if not chosen: return []
         ex = _get_extra_telemetry()
         cs = f"{self.live_coolant_c:.0f}°" if float(getattr(self, "live_coolant_c", 0.0) or 0.0) > 0 else "--"
-        meta = {"Coolant Temp": (f"COOL {cs}", [200, 286], [34, 211, 238]), "CPU Freq": (f"CPU {ex.get('{cpu_freq}', '--')}", [120, 176], [125, 211, 252]), "GPU Freq": (f"GPU {ex.get('{gpu_freq}', '--')}", [280, 176], [216, 180, 254]), "RAM Used": (f"RAM {ex.get('{ram_used}', '--')}", [125, 244], [74, 222, 128]), "RAM Avail": (f"FREE {ex.get('{ram_avail}', '--')}", [275, 244], [167, 243, 208]), "MB RAM Freq": (f"MEM {ex.get('{ram_freq}', '--')}", [200, 244], [94, 234, 212]), "RAM MB °C": (f"RAM {ex.get('{ram_temp}', '--')}", [125, 264], [74, 222, 128]), "CPU Load %": (f"CPU {ex.get('{cpu_load}', '--')}", [120, 82], [56, 189, 248]), "GPU Load %": (f"GPU {ex.get('{gpu_load}', '--')}", [280, 82], [192, 132, 252]), "GPU Edge": (f"EDGE {ex.get('{gpu_edge}', '--')}", [280, 176], [244, 114, 182]), "GPU Junc": (f"JUNC {ex.get('{gpu_junc}', '--')}", [280, 196], [251, 146, 60]), "VRAM Used": (f"VRAM {ex.get('{vram_used}', '--')}", [280, 282], [244, 114, 182]), "VRAM Freq": (f"VMEM {ex.get('{vram_freq}', '--')}", [280, 216], [244, 114, 182]), "VRAM °C": (f"VRAM {ex.get('{vram_temp}', '--')}", [280, 264], [244, 114, 182]), "CPU Watts": (f"CPU {ex.get('{cpu_power}', '--')}", [120, 282], [251, 191, 36]), "GPU Watts": (f"GPU {ex.get('{gpu_power}', '--')}", [280, 305], [251, 146, 60]), "Swap Used": (f"SWAP {ex.get('{swap_used}', '--')}", [120, 305], [148, 163, 184]), "SSD 1 °C": (f"SSD1 {ex.get('{ssd1_temp}', '--')}", [134, 305], [56, 189, 248]), "SSD 2 °C": (f"SSD2 {ex.get('{ssd2_temp}', '--')}", [266, 305], [56, 189, 248]), "SSD 3 °C": (f"SSD3 {ex.get('{ssd3_temp}', '--')}", [134, 324], [56, 189, 248]), "SSD 4 °C": (f"SSD4 {ex.get('{ssd4_temp}', '--')}", [266, 324], [56, 189, 248]), "Uptime": (f"UP {ex.get('{uptime}', '--')}", [200, 340], [148, 163, 184])}
+        meta = {"Coolant Temp": (f"COOL {cs}", [200, 286], [34, 211, 238]), "CPU Freq": (f"CPU {ex.get('cpu_freq', '--')}", [120, 176], [125, 211, 252]), "GPU Freq": (f"GPU {ex.get('gpu_freq', '--')}", [280, 176], [216, 180, 254]), "RAM Used": (f"RAM {ex.get('ram_used', '--')}", [125, 244], [74, 222, 128]), "RAM Avail": (f"FREE {ex.get('ram_avail', '--')}", [275, 244], [167, 243, 208]), "MB RAM Freq": (f"MEM {ex.get('ram_freq', '--')}", [200, 244], [94, 234, 212]), "RAM MB °C": (f"RAM {ex.get('ram_temp', '--')}", [125, 264], [74, 222, 128]), "CPU Load %": (f"CPU {ex.get('cpu_load', '--')}", [120, 82], [56, 189, 248]), "GPU Load %": (f"GPU {ex.get('gpu_load', '--')}", [280, 82], [192, 132, 252]), "GPU Edge": (f"EDGE {ex.get('gpu_edge', '--')}", [280, 176], [244, 114, 182]), "GPU Junc": (f"JUNC {ex.get('gpu_junc', '--')}", [280, 196], [251, 146, 60]), "VRAM Used": (f"VRAM {ex.get('vram_used', '--')}", [280, 282], [244, 114, 182]), "VRAM Freq": (f"VMEM {ex.get('vram_freq', '--')}", [280, 216], [244, 114, 182]), "VRAM °C": (f"VRAM {ex.get('vram_temp', '--')}", [280, 264], [244, 114, 182]), "CPU Watts": (f"CPU {ex.get('cpu_power', '--')}", [120, 282], [251, 191, 36]), "GPU Watts": (f"GPU {ex.get('gpu_power', '--')}", [280, 305], [251, 146, 60]), "Swap Used": (f"SWAP {ex.get('swap_used', '--')}", [120, 305], [148, 163, 184]), "SSD 1 °C": (f"SSD1 {ex.get('ssd1_temp', '--')}", [134, 305], [56, 189, 248]), "SSD 2 °C": (f"SSD2 {ex.get('ssd2_temp', '--')}", [266, 305], [56, 189, 248]), "SSD 3 °C": (f"SSD3 {ex.get('ssd3_temp', '--')}", [134, 324], [56, 189, 248]), "SSD 4 °C": (f"SSD4 {ex.get('ssd4_temp', '--')}", [266, 324], [56, 189, 248]), "Uptime": (f"UP {ex.get('uptime', '--')}", [200, 340], [148, 163, 184])}
         return [(k, *meta[k]) for k in dict.fromkeys(chosen) if k in meta]
     def on_tl_extra_target_changed(self, txt: str):
+        top_ex = self.tl_extra_top_cb.currentText(); bot_ex = self.tl_extra_bot_cb.currentText()
+        self.lcd_font_target.setEnabled(top_ex == "None (Off)")
+        self.lcd_pos_target.setEnabled(bot_ex == "None (Off)")
         idx = self.active_lcd_cb.currentIndex(); cfg = self._fan_lcd_cfg(idx)
         cfg["extra_items"] = [x for x in (self.tl_extra_top_cb.currentText(), self.tl_extra_bot_cb.currentText()) if x and x != "None (Off)"]
+        if cfg["extra_items"] and cfg.get("mode") in ("custom_theme", "idle"):
+            cfg["mode"] = "telemetry"
+            if hasattr(self, "lcd_mode_cb"):
+                self.lcd_mode_cb.blockSignals(True); self.lcd_mode_cb.setCurrentIndex(0); self.lcd_mode_cb.blockSignals(False)
         self._save_fan_lcd_cfg(idx, cfg)
         if txt and txt != "None (Off)": self._tl_active_font_target = txt; self._tl_active_pos_target = txt; self.on_lcd_font_target_changed(txt); self.on_lcd_pos_target_changed(txt)
         else: self._tl_active_font_target = self.lcd_font_target.currentText(); self._tl_active_pos_target = self.lcd_pos_target.currentText(); self.on_lcd_font_target_changed(self._tl_active_font_target); self.on_lcd_pos_target_changed(self._tl_active_pos_target)
@@ -2757,11 +2770,16 @@ class StandaloneSuite(QWidget):
         if not chosen: return []
         ex = _get_extra_telemetry()
         cs = f"{self.live_coolant_c:.0f}°" if float(getattr(self, "live_coolant_c", 0.0) or 0.0) > 0 else "--"
-        meta = {"Coolant Temp": (f"COOL {cs}", [240, 344], [34, 211, 238]), "CPU Freq": (f"CPU {ex.get('{cpu_freq}', '--')}", [145, 212], [125, 211, 252]), "GPU Freq": (f"GPU {ex.get('{gpu_freq}', '--')}", [335, 212], [216, 180, 254]), "RAM Used": (f"RAM {ex.get('{ram_used}', '--')}", [150, 292], [74, 222, 128]), "RAM Avail": (f"FREE {ex.get('{ram_avail}', '--')}", [330, 292], [167, 243, 208]), "MB RAM Freq": (f"MEM {ex.get('{ram_freq}', '--')}", [240, 292], [94, 234, 212]), "RAM MB °C": (f"RAM {ex.get('{ram_temp}', '--')}", [150, 316], [74, 222, 128]), "CPU Load %": (f"CPU {ex.get('{cpu_load}', '--')}", [145, 98], [56, 189, 248]), "GPU Load %": (f"GPU {ex.get('{gpu_load}', '--')}", [335, 98], [192, 132, 252]), "GPU Edge": (f"EDGE {ex.get('{gpu_edge}', '--')}", [335, 212], [244, 114, 182]), "GPU Junc": (f"JUNC {ex.get('{gpu_junc}', '--')}", [335, 236], [251, 146, 60]), "VRAM Used": (f"VRAM {ex.get('{vram_used}', '--')}", [335, 338], [244, 114, 182]), "VRAM Freq": (f"VMEM {ex.get('{vram_freq}', '--')}", [335, 260], [244, 114, 182]), "VRAM °C": (f"VRAM {ex.get('{vram_temp}', '--')}", [335, 316], [244, 114, 182]), "SSD °C": (f"SSD {ex.get('{ssd_temp}', '--')}", [240, 366], [56, 189, 248]), "CPU Watts": (f"CPU {ex.get('{cpu_power}', '--')}", [145, 338], [251, 191, 36]), "GPU Watts": (f"GPU {ex.get('{gpu_power}', '--')}", [335, 366], [251, 146, 60]), "Swap Used": (f"SWAP {ex.get('{swap_used}', '--')}", [145, 366], [148, 163, 184]), "Uptime": (f"UP {ex.get('{uptime}', '--')}", [240, 408], [148, 163, 184])}
+        meta = {"Coolant Temp": (f"COOL {cs}", [240, 344], [34, 211, 238]), "CPU Freq": (f"CPU {ex.get('cpu_freq', '--')}", [145, 212], [125, 211, 252]), "GPU Freq": (f"GPU {ex.get('gpu_freq', '--')}", [335, 212], [216, 180, 254]), "RAM Used": (f"RAM {ex.get('ram_used', '--')}", [150, 292], [74, 222, 128]), "RAM Avail": (f"FREE {ex.get('ram_avail', '--')}", [330, 292], [167, 243, 208]), "MB RAM Freq": (f"MEM {ex.get('ram_freq', '--')}", [240, 292], [94, 234, 212]), "RAM MB °C": (f"RAM {ex.get('ram_temp', '--')}", [150, 316], [74, 222, 128]), "CPU Load %": (f"CPU {ex.get('cpu_load', '--')}", [145, 98], [56, 189, 248]), "GPU Load %": (f"GPU {ex.get('gpu_load', '--')}", [335, 98], [192, 132, 252]), "GPU Edge": (f"EDGE {ex.get('gpu_edge', '--')}", [335, 212], [244, 114, 182]), "GPU Junc": (f"JUNC {ex.get('gpu_junc', '--')}", [335, 236], [251, 146, 60]), "VRAM Used": (f"VRAM {ex.get('vram_used', '--')}", [335, 338], [244, 114, 182]), "VRAM Freq": (f"VMEM {ex.get('vram_freq', '--')}", [335, 260], [244, 114, 182]), "VRAM °C": (f"VRAM {ex.get('vram_temp', '--')}", [335, 316], [244, 114, 182]), "SSD °C": (f"SSD {ex.get('ssd_temp', '--')}", [240, 366], [56, 189, 248]), "CPU Watts": (f"CPU {ex.get('cpu_power', '--')}", [145, 338], [251, 191, 36]), "GPU Watts": (f"GPU {ex.get('gpu_power', '--')}", [335, 366], [251, 146, 60]), "Swap Used": (f"SWAP {ex.get('swap_used', '--')}", [145, 366], [148, 163, 184]), "Uptime": (f"UP {ex.get('uptime', '--')}", [240, 408], [148, 163, 184])}
         return [(k, *meta[k]) for k in dict.fromkeys(chosen) if k in meta]
     def on_h2_extra_target_changed(self, txt: str):
+        self.h2_font_target.setEnabled(self.h2_extra_top_cb.currentText() == "None (Off)")
+        self.h2_pos_target.setEnabled(self.h2_extra_bot_cb.currentText() == "None (Off)")
         items = [x for x in (self.h2_extra_top_cb.currentText(), self.h2_extra_bot_cb.currentText()) if x and x != "None (Off)"]
         self.state["h2_lcd_extra_items"] = items
+        if items and self.state.get("h2_lcd_mode") not in ("telemetry", None):
+            self.state["h2_lcd_mode"] = "telemetry"
+            if hasattr(self, "h2_mode_cb"): self.h2_mode_cb.blockSignals(True); self.h2_mode_cb.setCurrentIndex(0); self.h2_mode_cb.blockSignals(False)
         if txt and txt != "None (Off)":
             self._h2_active_font_target = txt
             self._h2_active_pos_target = txt
@@ -3339,6 +3357,7 @@ class StandaloneSuite(QWidget):
             return
         idx = self.active_lcd_cb.currentIndex()
         cfg = self._fan_lcd_cfg(idx)
+        cfg["mode"] = "telemetry"
         cfg["split_rings"] = bool(pre.get("split_rings", True))
         cfg["arc_mode"] = pre.get("arc_mode", "CPU / GPU")
         cfg["fonts"] = pre["fonts"]
@@ -3354,6 +3373,8 @@ class StandaloneSuite(QWidget):
         pre = copy.deepcopy(self._get_gauge_presets().get(name))
         if not pre:
             return
+        self.state["h2_lcd_mode"] = "telemetry"
+        if hasattr(self, "h2_mode_cb"): self.h2_mode_cb.blockSignals(True); self.h2_mode_cb.setCurrentIndex(0); self.h2_mode_cb.blockSignals(False)
         self.state["h2_lcd_split_rings"] = bool(pre.get("split_rings", True))
         self.state["h2_lcd_arc_mode"] = pre.get("arc_mode", "CPU / GPU")
         self.state["h2_lcd_fonts"] = {k: int(round(v * 1.2)) for k, v in pre["fonts"].items()}

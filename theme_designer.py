@@ -822,9 +822,9 @@ class ThemeDesignerWidget(QWidget):
         self._ensure_extra_elements()
         extra_labels = [self.cur_theme["elements"][k]["label"] for k in EXTRA_TELEM_KEYS if k in self.cur_theme["elements"]]
         self.el_extra_top_cb = QComboBox(); self.el_extra_top_cb.setFixedWidth(130); self.el_extra_top_cb.setFixedHeight(32)
-        self.el_extra_top_cb.addItems(extra_labels); self.el_extra_top_cb.currentIndexChanged.connect(self._on_extra_combo_changed)
+        self.el_extra_top_cb.addItems(["None (Off)"] + extra_labels); self.el_extra_top_cb.currentIndexChanged.connect(self._on_extra_combo_changed)
         self.el_extra_bot_cb = QComboBox(); self.el_extra_bot_cb.setFixedWidth(130); self.el_extra_bot_cb.setFixedHeight(32)
-        self.el_extra_bot_cb.addItems(extra_labels); self.el_extra_bot_cb.currentIndexChanged.connect(self._on_extra_combo_changed)
+        self.el_extra_bot_cb.addItems(["None (Off)"] + extra_labels); self.el_extra_bot_cb.currentIndexChanged.connect(self._on_extra_combo_changed)
         r_lbl_col.addWidget(self.el_extra_top_cb); r_lbl_col.addWidget(self.el_extra_bot_cb)
         el_adj.addLayout(lbl_col); el_adj.addSpacing(12); el_adj.addLayout(btn_col); el_adj.addSpacing(56); el_adj.addLayout(r_lbl_col); el_adj.addStretch(1)
         ctrl.addLayout(el_adj)
@@ -1005,11 +1005,20 @@ class ThemeDesignerWidget(QWidget):
                 self.cur_theme["elements"][k]["visible"] = True
             self.canvas.selected_key = k; self.canvas.update(); self._sync_el_controls(k); self._persist_draft()
     def _on_extra_combo_changed(self, idx: int):
+        self._ensure_extra_elements()
         avail = [k for k in EXTRA_TELEM_KEYS if k in default_theme(480)["elements"]]
-        if 0 <= idx < len(avail):
-            self._ensure_extra_elements(); k = avail[idx]
-            self.cur_theme["elements"][k]["visible"] = True; self.canvas.selected_key = k
-            self._sync_el_controls(k); self.canvas.update(); self._persist_draft()
+        top_i = self.el_extra_top_cb.currentIndex() if hasattr(self, "el_extra_top_cb") else 0
+        bot_i = self.el_extra_bot_cb.currentIndex() if hasattr(self, "el_extra_bot_cb") else 0
+        keep = {avail[i - 1] for i in (top_i, bot_i) if 1 <= i <= len(avail)}
+        for ek in avail:
+            if ek in self.cur_theme["elements"]:
+                self.cur_theme["elements"][ek]["visible"] = (ek in keep)
+        if 1 <= idx <= len(avail):
+            k = avail[idx - 1]; self.canvas.selected_key = k; self._sync_el_controls(k)
+        else:
+            self.canvas.selected_key = self._el_keys[0] if self._el_keys else "cpu_temp"
+            self._sync_el_controls(self.canvas.selected_key)
+        self.canvas.update(); self._persist_draft()
 
     def _sync_el_controls(self, key: str):
         if key not in self.cur_theme.get("elements", {}): return
@@ -1020,9 +1029,13 @@ class ThemeDesignerWidget(QWidget):
                     cb.blockSignals(True); cb.setCurrentIndex(idx); cb.blockSignals(False)
         avail = [k for k in EXTRA_TELEM_KEYS if k in default_theme(480)["elements"]]
         if key in avail:
-            eidx = avail.index(key)
+            eidx = avail.index(key) + 1
             for cb in (getattr(self, "el_extra_top_cb", None), getattr(self, "el_extra_bot_cb", None)):
-                if cb is not None: cb.blockSignals(True); cb.setCurrentIndex(eidx); cb.blockSignals(False)
+                if cb is not None and cb.currentIndex() == 0: cb.blockSignals(True); cb.setCurrentIndex(eidx); cb.blockSignals(False)
+        _top_act = getattr(self, "el_extra_top_cb", None) is not None and self.el_extra_top_cb.currentIndex() > 0
+        _bot_act = getattr(self, "el_extra_bot_cb", None) is not None and self.el_extra_bot_cb.currentIndex() > 0
+        if getattr(self, "el_font_cb", None) is not None: self.el_font_cb.setEnabled(not _top_act)
+        if getattr(self, "el_pos_cb", None) is not None: self.el_pos_cb.setEnabled(not _bot_act)
         el = self.cur_theme["elements"][key]
         self.el_vis_chk.blockSignals(True); self.el_vis_chk.setChecked(bool(el.get("visible", True))); self.el_vis_chk.blockSignals(False)
         self.el_text_ed.blockSignals(True); self.el_text_ed.setText(str(el.get("text", ""))); self.el_text_ed.blockSignals(False)
@@ -1133,6 +1146,5 @@ class ThemeDesignerWidget(QWidget):
     def _apply_to_tl(self):
         idx = self.suite.active_lcd_cb.currentIndex() if hasattr(self.suite, "active_lcd_cb") else 0
         self.suite.state.setdefault("tl_custom_themes", {})[str(idx)] = self._scaled_copy(400)
-        self.suite._fan_lcd_cfg(idx)["mode"] = "custom_theme"
-        from main import save_state; save_state(self.suite.state)
-        self.suite.push_lcd_frame(idx); self.suite.show_status(f"Applied Custom Theme live to TL Fan {idx + 1} (400×400 LCD) ✓")
+        _tl_c = self.suite._fan_lcd_cfg(idx); _tl_c["mode"] = "custom_theme"; self.suite._save_fan_lcd_cfg(idx, _tl_c)
+        import threading; threading.Thread(target=lambda: self.suite.push_lcd_frame(idx), daemon=True).start(); self.suite.show_status(f"Applied Custom Theme live to TL Fan {idx + 1} (400×400 LCD) ✓")
