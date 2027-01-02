@@ -2895,7 +2895,10 @@ class StandaloneSuite(QWidget):
                 try:
                     _im = Image.open(io.BytesIO(jpg)).convert("RGB")
                     _bp = max(0, min(100, int(self.h2_lcd.brightness))); _im = ImageEnhance.Brightness(_im).enhance(0.0 if _bp <= 0 else (0.14 + 0.86 * (_bp / 100.0)))
-                    _ob = io.BytesIO(); _im.save(_ob, format="JPEG", quality=88); jpg = _ob.getvalue()
+                    for _q in (86, 78, 70, 62, 54):
+                        _ob = io.BytesIO(); _im.save(_ob, format="JPEG", quality=_q); jpg = _ob.getvalue()
+                        if len(jpg) <= 64500:
+                            break
                 except Exception:
                     pass
             self._last_h2_jpg = jpg
@@ -3043,7 +3046,7 @@ class StandaloneSuite(QWidget):
                             os.close(fd)
                         except Exception:
                             pass
-                    if port_dis and "." in st["dev"]:
+                    if port_dis:
                         cmd = (
                             f"echo 0 > {auth_path} 2>/dev/null || true; "
                             f"echo 1 > {port_dis} && sleep 4.5 && echo 0 > {port_dis}; "
@@ -3056,7 +3059,11 @@ class StandaloneSuite(QWidget):
                     self.h2_lcd.initialized = False
                     self.h2_lcd.connect()
                     self.h2_lcd.ensure_init()
+                    self.h2_lcd.set_rotation(90)
+                    time.sleep(0.05)
+                    self.h2_lcd.set_rotation(0)
                     self.h2_lcd.set_brightness(int(self.state.get("h2_lcd_brightness", 100)))
+                    self._aio_theme_cnt = 0
                 self._h2_resetting = False
                 self.push_h2_frame()
                 st["ok"] = (r.returncode == 0)
@@ -3965,10 +3972,9 @@ class StandaloneSuite(QWidget):
             try:
                 now_m = time.monotonic()
                 h2_m = self.state.get("h2_lcd_mode", "telemetry")
-                h2_t = int(self.state.get("h2_wireless_theme", 0))
-                if h2_m == "desktop" or (h2_m != "idle" and h2_t == 1):
-                    self.push_h2_frame()
-                if now_m - last_telem >= 2.2:
+                if h2_m != "idle":
+                    threading.Thread(target=self.push_h2_frame, daemon=True).start()
+                if now_m - last_telem >= 2.0:
                     try:
                         with open("/proc/meminfo") as mf:
                             mi = {ln.split(":")[0]: int(ln.split(":")[1].strip().split()[0]) for ln in mf if ":" in ln}
@@ -3984,12 +3990,10 @@ class StandaloneSuite(QWidget):
                     for _fi in range(max(1, len(self._all_lcd_engines()))):
                         if self._fan_lcd_cfg(_fi).get("mode") in ("telemetry", "custom_theme"):
                             threading.Thread(target=lambda idx=_fi: self.push_lcd_frame(idx), daemon=True).start()
-                    if h2_m in ("telemetry", "custom_theme") and h2_t != 1:
-                        threading.Thread(target=self.push_h2_frame, daemon=True).start()
                     last_telem = now_m
             except Exception:
                 pass
-            fast = (self.state.get("h2_lcd_mode") == "desktop") or (int(self.state.get("h2_wireless_theme", 0)) == 1 and self.state.get("h2_lcd_mode") != "idle")
+            fast = (self.state.get("h2_lcd_mode", "telemetry") != "idle")
             time.sleep(0.28 if fast else 1.0)
 
     def refresh_ui(self):
