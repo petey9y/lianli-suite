@@ -838,13 +838,22 @@ class ThemeDesignerWidget(QWidget):
         self.ts_br_sl = QSlider(Qt.Orientation.Horizontal); self.ts_br_sl.setRange(0, 100); self.ts_br_sl.setValue(cur_br)
         self.ts_br_lbl = QLabel(f"{cur_br}%"); self.ts_br_lbl.setFixedWidth(36); self.ts_br_lbl.setStyleSheet("font-size:12px;font-weight:bold;color:#38bdf8;background:transparent")
         self.ts_br_sl.valueChanged.connect(self._on_studio_brightness)
-        el_r1.addWidget(ell); el_r1.addWidget(self.el_cb); el_r1.addSpacing(8); el_r1.addWidget(self.el_vis_chk); el_r1.addSpacing(12); el_r1.addWidget(brl); el_r1.addWidget(self.ts_br_sl, 1); el_r1.addWidget(self.ts_br_lbl); ctrl.addLayout(el_r1)
+        el_r1.addWidget(ell); el_r1.addWidget(self.el_cb); el_r1.addSpacing(12); el_r1.addWidget(brl); el_r1.addWidget(self.ts_br_sl, 1); el_r1.addWidget(self.ts_br_lbl); ctrl.addLayout(el_r1)
 
         el_r2 = QHBoxLayout()
         txl = QLabel("Text"); txl.setFixedWidth(78); txl.setStyleSheet("font-size:12px;color:#cbd5e1;background:transparent")
         self.el_text_ed = QLineEdit(); self.el_text_ed.textEdited.connect(self._on_el_text_edited)
         self.el_col_btn = QPushButton("Text Color"); self.el_col_btn.clicked.connect(self._pick_el_color)
-        el_r2.addWidget(txl); el_r2.addWidget(self.el_text_ed, 1); el_r2.addWidget(self.el_col_btn); ctrl.addLayout(el_r2)
+        self.el_text_ed.setFixedWidth(218); self.el_col_btn.setFixedWidth(110); el_r2.addWidget(txl); el_r2.addWidget(self.el_text_ed); el_r2.addSpacing(8); el_r2.addWidget(self.el_col_btn); el_r2.addStretch(1); ctrl.addLayout(el_r2)
+        from PyQt6.QtCore import QTimer, QPoint
+        def _align_col_over_plus():
+            if self.el_font_plus_btn.isVisible() and self.el_col_btn.isVisible():
+                plus_cx = self.el_font_plus_btn.mapTo(self, QPoint(self.el_font_plus_btn.width() // 2, 0)).x()
+                col_cx = self.el_col_btn.mapTo(self, QPoint(self.el_col_btn.width() // 2, 0)).x()
+                diff = plus_cx - col_cx
+                if abs(diff) >= 2:
+                    self.el_text_ed.setFixedWidth(max(120, self.el_text_ed.width() + diff))
+        QTimer.singleShot(80, _align_col_over_plus)
 
         el_adj = QHBoxLayout()
         lbl_col = QVBoxLayout(); lbl_col.setSpacing(8)
@@ -866,9 +875,9 @@ class ThemeDesignerWidget(QWidget):
         self.el_sz_lbl.setStyleSheet("font-size:13px;font-weight:bold;color:#38bdf8;background:transparent")
         self.el_font_plus_btn = QPushButton("+"); self.el_font_plus_btn.setFixedSize(36, 32); self.el_font_plus_btn.setStyleSheet(pt_qss)
         self.el_font_plus_btn.clicked.connect(lambda: self._step_selected_el_size(2))
-        pt_row.addWidget(_hdash("#38bdf8", 74)); pt_row.addSpacing(5); pt_row.addWidget(self.el_font_minus_btn); pt_row.addWidget(self.el_sz_lbl); pt_row.addWidget(self.el_font_plus_btn); pt_row.addSpacing(5); pt_row.addWidget(_hdash("#38bdf8", 138)); pt_row.addStretch(1)
+        pt_row.addWidget(self.el_font_minus_btn); pt_row.addWidget(self.el_sz_lbl); pt_row.addWidget(self.el_font_plus_btn); pt_row.addSpacing(5); pt_row.addWidget(_hdash("#38bdf8", 164)); pt_row.addStretch(1)
 
-        pos_row = QHBoxLayout(); pos_row.addSpacing(2); pos_row.addWidget(_hdash("#ef4444", 56)); pos_row.addSpacing(5)
+        pos_row = QHBoxLayout(); pos_row.addSpacing(2)
         pos_qss = "background:#334155;color:#f8fafc;font-size:15px;padding:0px"
         for sym, dx, dy in (("◀", -4, 0), ("▶", 4, 0), ("▲", 0, -4), ("▼", 0, 4)):
             b = QPushButton(sym); b.setFixedSize(34, 32); b.setStyleSheet(pos_qss)
@@ -876,7 +885,7 @@ class ThemeDesignerWidget(QWidget):
             pos_row.addWidget(b)
         self.el_pos_lbl = QLabel("140, 120"); self.el_pos_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter); self.el_pos_lbl.setFixedWidth(58)
         self.el_pos_lbl.setStyleSheet("font-size:11px;font-weight:bold;color:#38bdf8;background:transparent")
-        pos_row.addSpacing(5); pos_row.addWidget(_hdash("#ef4444", 14)); pos_row.addWidget(self.el_pos_lbl); pos_row.addWidget(_hdash("#ef4444", 46)); pos_row.addStretch(1)
+        pos_row.addSpacing(5); pos_row.addWidget(_hdash("#ef4444", 10)); pos_row.addWidget(self.el_pos_lbl); pos_row.addWidget(_hdash("#ef4444", 74)); pos_row.addStretch(1)
 
         btn_col.addLayout(pt_row); btn_col.addLayout(pos_row)
         r_lbl_col = QVBoxLayout(); r_lbl_col.setSpacing(8)
@@ -887,7 +896,11 @@ class ThemeDesignerWidget(QWidget):
         self.el_extra_bot_cb = QComboBox(); self.el_extra_bot_cb.setFixedWidth(130); self.el_extra_bot_cb.setFixedHeight(32)
         self.el_extra_bot_cb.addItems(["None (Off)"] + extra_labels); self.el_extra_bot_cb.currentIndexChanged.connect(self._on_extra_combo_changed)
         r_lbl_col.addWidget(self.el_extra_top_cb); r_lbl_col.addWidget(self.el_extra_bot_cb)
-        el_adj.addLayout(lbl_col); el_adj.addSpacing(12); el_adj.addLayout(btn_col); el_adj.addSpacing(4); el_adj.addLayout(r_lbl_col); el_adj.addStretch(1)
+        vis_col = QVBoxLayout(); vis_col.setContentsMargins(0, 14, 0, 14); vis_col.setSpacing(10)
+        vis_col.addWidget(_hdash("#38bdf8", 92), 0, Qt.AlignmentFlag.AlignLeft)
+        vis_col.addWidget(self.el_vis_chk, 0, Qt.AlignmentFlag.AlignLeft)
+        vis_col.addWidget(_hdash("#ef4444", 80), 0, Qt.AlignmentFlag.AlignLeft)
+        el_adj.addLayout(lbl_col); el_adj.addSpacing(6); el_adj.addLayout(vis_col); el_adj.addSpacing(4); el_adj.addLayout(btn_col); el_adj.addStretch(1); el_adj.addLayout(r_lbl_col)
         ctrl.addLayout(el_adj)
 
         sv_r = QHBoxLayout()
@@ -895,7 +908,7 @@ class ThemeDesignerWidget(QWidget):
         load_b = QPushButton("Load"); load_b.setStyleSheet(sub_btn_qss); load_b.clicked.connect(self._load_selected_saved_theme)
         save_b = QPushButton("Save Theme As..."); save_b.setStyleSheet("QPushButton{background:#0284c7;color:#fff;border:1px solid #38bdf8;border-radius:6px;padding:6px 10px;font-weight:bold}QPushButton:hover{background:#0369a1}"); save_b.clicked.connect(self._save_theme_as)
         del_b = QPushButton("Delete"); del_b.setStyleSheet("QPushButton{background:#dc2626;color:#fff;border:1px solid #f87171;border-radius:6px;padding:6px 10px;font-weight:bold}QPushButton:hover{background:#b91c1c}"); del_b.clicked.connect(self._delete_selected_saved_theme)
-        sv_r.addWidget(self.saved_cb, 1); sv_r.addWidget(load_b); sv_r.addWidget(save_b); sv_r.addWidget(del_b); ctrl.addLayout(sv_r)
+        sv_r.addStretch(1); self.saved_cb.setFixedWidth(185); sv_r.addWidget(self.saved_cb); sv_r.addWidget(load_b); sv_r.addWidget(save_b); sv_r.addWidget(del_b); ctrl.addLayout(sv_r)
 
         ap_r = QHBoxLayout()
         ah2 = QPushButton("Apply 480×480 AIO"); ah2.setStyleSheet("background:#16a34a;color:#fff;font-weight:bold;padding:8px"); ah2.clicked.connect(self._apply_to_h2)
@@ -1095,7 +1108,7 @@ class ThemeDesignerWidget(QWidget):
             if k in ("cpu_load", "gpu_load", "gpu_edge", "gpu_junc", "ssd1_temp", "ssd2_temp", "ssd3_temp", "ssd4_temp", "uptime"):
                 self.cur_theme["elements"][k]["visible"] = True
             self.canvas.selected_key = k
-        if hasattr(self, "canvas_bot"): self.canvas_bot.selected_key = k; self.canvas.update(); (self.canvas_bot.update() if hasattr(self, "canvas_bot") else None); self._sync_el_controls(k); self._persist_draft()
+        if hasattr(self, "canvas_bot"): self.canvas_bot.selected_key = self.canvas.selected_key; self.canvas.update(); (self.canvas_bot.update() if hasattr(self, "canvas_bot") else None); self._sync_el_controls(k); self._persist_draft()
     def _on_extra_combo_changed(self, idx: int):
         self._ensure_extra_elements()
         avail = [k for k in EXTRA_TELEM_KEYS if k in default_theme(480)["elements"]]
@@ -1107,10 +1120,11 @@ class ThemeDesignerWidget(QWidget):
                 self.cur_theme["elements"][ek]["visible"] = (ek in keep)
         if 1 <= idx <= len(avail):
             k = avail[idx - 1]; self.canvas.selected_key = k
-        if hasattr(self, "canvas_bot"): self.canvas_bot.selected_key = k; self._sync_el_controls(k)
         else:
             self.canvas.selected_key = self._el_keys[0] if self._el_keys else "cpu_temp"
-            self._sync_el_controls(self.canvas.selected_key)
+        if hasattr(self, "canvas_bot"):
+            self.canvas_bot.selected_key = self.canvas.selected_key
+        self._sync_el_controls(self.canvas.selected_key)
         self.canvas.update(); (self.canvas_bot.update() if hasattr(self, "canvas_bot") else None); self._persist_draft()
 
     def _sync_el_controls(self, key: str):
