@@ -2215,11 +2215,12 @@ class StandaloneSuite(QWidget):
         self.h2_theme_cb.addItems(["0: Off / Custom USB", "Theme 1: red back (Animated)"] + [f"Theme {i}" for i in range(2, 13)])
         self.h2_theme_cb.setCurrentIndex(int(self.state.get("h2_wireless_theme", 0)))
         self.h2_theme_cb.currentIndexChanged.connect(self.on_h2_theme_changed)
-        self.h2_lock_btn = QPushButton("Bind Lock ")
+        self._h2_bind_locked = bool(self.state.get("bind_locked", False))
+        self.h2_lock_btn = QPushButton("Bind Unlock " if self._h2_bind_locked else "Bind Lock ")
         self.h2_lock_btn.setLayoutDirection(Qt.LayoutDirection.RightToLeft)
-        self.h2_lock_btn.setIcon(QIcon(str(SUITE_DIR / "lock_open.svg")))
+        self.h2_lock_btn.setIcon(QIcon(str(SUITE_DIR / ("lock_closed.svg" if self._h2_bind_locked else "lock_open.svg"))))
         self.h2_lock_btn.setIconSize(QSize(22, 22))
-        self.h2_lock_btn.setStyleSheet("background:#d97706;color:#fff;font-weight:bold;font-size:14px")
+        self.h2_lock_btn.setStyleSheet(f"background:{'#0284c7' if self._h2_bind_locked else '#d97706'};color:#fff;font-weight:bold;font-size:14px")
         self.h2_lock_btn.clicked.connect(self.on_h2_lock_clicked)
         self.h2_bind_btn = QPushButton("Bind 480 LCD")
         self.h2_bind_btn.setStyleSheet("background:#16a34a;color:#fff;font-weight:bold")
@@ -3033,6 +3034,8 @@ class StandaloneSuite(QWidget):
             if st["done"]:
                 tmr.stop()
                 self._h2_bind_locked = next_lock
+                self.state["bind_locked"] = bool(next_lock)
+                save_state(self.state)
                 self.h2_lock_btn.setEnabled(True)
                 if next_lock:
                     self.h2_lock_btn.setText("Bind Unlock ")
@@ -3894,8 +3897,8 @@ class StandaloneSuite(QWidget):
         cnt = len(self.engine.devices)
         g_str = f"{self.last_gpu:.0f}°C" if self.last_gpu > 0 else "--"
         if hasattr(self, "h2_bind_state_lbl"):
-            aio_d = self.engine.devices.get("45:8f:75:e5:66:e1") or next((d for d in self.engine.devices.values() if d.get("is_aio") or d.get("rx_type") == 0x02), None)
-            is_bound = bool(aio_d.get("bound")) if aio_d else (not bool(self.state.get("h2_unbind_hold", False)))
+            aio_d = self.engine.devices.get("45:8f:75:e5:66:e1") or next((d for d in self.engine.devices.values() if d.get("is_aio")), None)
+            is_bound = False if bool(self.state.get("h2_unbind_hold", False)) else (bool(aio_d.get("bound")) if aio_d else True)
             if aio_d:
                 bm = ":".join(f"{x:02x}" for x in aio_d.get("bound_master", b"\x00"*6))
                 self.h2_bind_state_lbl.setText(f"Beacon: Bound ({bm}) ✓" if is_bound else "Beacon: Unbound (00:00:00:00:00:00)")
