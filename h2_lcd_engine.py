@@ -120,11 +120,11 @@ class HydroShift2LcdEngine:
         if not self.initialized:
             self._exchange(self._build_packet_header(CMD_STOP_PLAY))
             time.sleep(0.08)
-            self._exchange(self._build_packet_header(CMD_ROTATE, bytes([(int(self.rotation) // 90) % 4])))
             self._exchange(self._build_packet_header(CMD_FRAME_RATE, bytes([30])))
             self._exchange(self._build_packet_header(CMD_STOP_CLOCK))
             self._exchange(self._build_packet_header(CMD_CLEAR_PNG))
-            blank = Image.new("RGBA", (8, 8), (0, 0, 0, 0))
+            blank = Image.new("RGBA", (480, 480), (0, 0, 0, 0))
+            ImageDraw.Draw(blank).rectangle((472, 0, 480, 480), fill=(0, 0, 0, 255))
             pbuf = io.BytesIO()
             blank.save(pbuf, format="PNG")
             png_b = pbuf.getvalue()

@@ -2804,7 +2804,7 @@ class StandaloneSuite(QWidget):
             self.on_h2_pos_target_changed(self._h2_active_pos_target)
         save_state(self.state); threading.Thread(target=self.push_h2_frame, daemon=True).start()
     def push_h2_frame(self):
-        if getattr(self, "_h2_resetting", False):
+        if getattr(self, "_h2_resetting", False) or getattr(self, "_h2_rot_busy", False):
             return
         mode = self.state.get("h2_lcd_mode", "telemetry")
         if mode == "idle":
@@ -2817,10 +2817,7 @@ class StandaloneSuite(QWidget):
             self._h2_push_lock.release()
 
     def _push_h2_frame_locked(self, mode: str):
-        hw_rot = int(self.state.get("h2_lcd_rotation", 0))
-        if getattr(self.h2_lcd, "rotation", 0) != hw_rot:
-            self.h2_lcd.set_rotation(hw_rot)
-        rot = 0
+        rot = int(self.state.get("h2_lcd_rotation", 0))
         try:
             if mode == "custom_theme" and isinstance(self.state.get("h2_custom_theme"), dict):
                 jpg = render_custom_theme_jpg(self.state["h2_custom_theme"], cpu_temp=self.last_cpu, gpu_temp=self.last_gpu, pump_rpm=self.live_pump_rpm, coolant_c=self.live_coolant_c, rotation=rot)
@@ -2860,6 +2857,7 @@ class StandaloneSuite(QWidget):
             self._last_h2_jpg = jpg
             if not self.h2_lcd.send_jpeg_bytes(jpg):
                 self.h2_lcd.initialized = False
+
         except Exception:
             pass
 
@@ -3198,9 +3196,22 @@ class StandaloneSuite(QWidget):
         deg = (int(idx) % 4) * 90
         self.state["h2_lcd_rotation"] = deg
         save_state(self.state)
+        gen = getattr(self, "_h2_rot_gen", 0) + 1
+        self._h2_rot_gen = gen
+        self._h2_rot_busy = True
         def _apply_h2_rot():
-            self.h2_lcd.set_rotation(deg)
-            self.push_h2_frame()
+            try:
+                time.sleep(0.25)
+                if getattr(self, "_h2_rot_gen", 0) != gen:
+                    return
+                self.h2_lcd.set_rotation((deg + 90) % 360)
+                time.sleep(0.05)
+                self.h2_lcd.set_rotation(0)
+                self._h2_rot_busy = False
+                self.push_h2_frame()
+            finally:
+                if getattr(self, "_h2_rot_gen", 0) == gen:
+                    self._h2_rot_busy = False
         threading.Thread(target=_apply_h2_rot, daemon=True).start()
 
     def on_h2_brightness(self, val: int):
