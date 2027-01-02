@@ -867,7 +867,7 @@ class ThemeDesignerWidget(QWidget):
         lbl_col.addWidget(self.el_font_cb); lbl_col.addWidget(self.el_pos_cb)
 
         btn_col = QVBoxLayout(); btn_col.setSpacing(8)
-        pt_row = QHBoxLayout(); pt_row.addSpacing(2)
+        pt_row = QHBoxLayout(); pt_row.addSpacing(13)
         pt_qss = "background:#334155;color:#f8fafc;font-size:22px;font-weight:bold;padding:0px;padding-bottom:2px"
         self.el_font_minus_btn = QPushButton("−"); self.el_font_minus_btn.setFixedSize(36, 32); self.el_font_minus_btn.setStyleSheet(pt_qss)
         self.el_font_minus_btn.clicked.connect(lambda: self._step_selected_el_size(-2))
@@ -875,7 +875,7 @@ class ThemeDesignerWidget(QWidget):
         self.el_sz_lbl.setStyleSheet("font-size:13px;font-weight:bold;color:#38bdf8;background:transparent")
         self.el_font_plus_btn = QPushButton("+"); self.el_font_plus_btn.setFixedSize(36, 32); self.el_font_plus_btn.setStyleSheet(pt_qss)
         self.el_font_plus_btn.clicked.connect(lambda: self._step_selected_el_size(2))
-        pt_row.addWidget(self.el_font_minus_btn); pt_row.addWidget(self.el_sz_lbl); pt_row.addWidget(self.el_font_plus_btn); pt_row.addSpacing(5); pt_row.addWidget(_hdash("#38bdf8", 164)); pt_row.addStretch(1)
+        pt_row.addWidget(self.el_font_minus_btn); pt_row.addWidget(self.el_sz_lbl); pt_row.addWidget(self.el_font_plus_btn); pt_row.addSpacing(5); pt_row.addWidget(_hdash("#38bdf8", 131)); pt_row.addStretch(1)
 
         pos_row = QHBoxLayout(); pos_row.addSpacing(2)
         pos_qss = "background:#334155;color:#f8fafc;font-size:15px;padding:0px"
@@ -885,7 +885,7 @@ class ThemeDesignerWidget(QWidget):
             pos_row.addWidget(b)
         self.el_pos_lbl = QLabel("140, 120"); self.el_pos_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter); self.el_pos_lbl.setFixedWidth(58)
         self.el_pos_lbl.setStyleSheet("font-size:11px;font-weight:bold;color:#38bdf8;background:transparent")
-        pos_row.addSpacing(5); pos_row.addWidget(_hdash("#ef4444", 10)); pos_row.addWidget(self.el_pos_lbl); pos_row.addWidget(_hdash("#ef4444", 74)); pos_row.addStretch(1)
+        pos_row.addSpacing(5); pos_row.addWidget(_hdash("#ef4444", 10)); pos_row.addWidget(self.el_pos_lbl); pos_row.addWidget(_hdash("#ef4444", 52)); pos_row.addStretch(1)
 
         btn_col.addLayout(pt_row); btn_col.addLayout(pos_row)
         r_lbl_col = QVBoxLayout(); r_lbl_col.setSpacing(8)
@@ -897,9 +897,9 @@ class ThemeDesignerWidget(QWidget):
         self.el_extra_bot_cb.addItems(["None (Off)"] + extra_labels); self.el_extra_bot_cb.currentIndexChanged.connect(self._on_extra_combo_changed)
         r_lbl_col.addWidget(self.el_extra_top_cb); r_lbl_col.addWidget(self.el_extra_bot_cb)
         vis_col = QVBoxLayout(); vis_col.setContentsMargins(0, 14, 0, 14); vis_col.setSpacing(10)
-        vis_col.addWidget(_hdash("#38bdf8", 92), 0, Qt.AlignmentFlag.AlignLeft)
+        vis_col.addWidget(_hdash("#38bdf8", 114), 0, Qt.AlignmentFlag.AlignLeft)
         vis_col.addWidget(self.el_vis_chk, 0, Qt.AlignmentFlag.AlignLeft)
-        vis_col.addWidget(_hdash("#ef4444", 80), 0, Qt.AlignmentFlag.AlignLeft)
+        vis_col.addWidget(_hdash("#ef4444", 102), 0, Qt.AlignmentFlag.AlignLeft)
         el_adj.addLayout(lbl_col); el_adj.addSpacing(6); el_adj.addLayout(vis_col); el_adj.addSpacing(4); el_adj.addLayout(btn_col); el_adj.addStretch(1); el_adj.addLayout(r_lbl_col)
         ctrl.addLayout(el_adj)
 
