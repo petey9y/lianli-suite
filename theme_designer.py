@@ -359,6 +359,52 @@ def _load_font(px: int):
     return ImageFont.load_default()
 
 
+_HAND_PNG_CACHE = {}
+WATCH_HAND_STYLES = [
+    ("Vector Hands (Built-In)", ""),
+    ("Dauphine Silver", "dauphine_silver"),
+    ("Breguet Blued", "breguet_blued"),
+    ("Mercedes Gold", "mercedes_gold"),
+    ("Sword Lume", "sword_lume"),
+    ("Snowflake Tudor", "snowflake_tudor"),
+    ("Alpha Rose Gold", "alpha_rose_gold"),
+    ("Baton Platinum", "baton_platinum"),
+    ("Cathedral Vintage", "cathedral_vintage"),
+    ("Syringe Chrono", "syringe_chrono"),
+    ("Lightning Milgauss", "lightning_milgauss"),
+]
+
+def _composite_png_hands(img: Image.Image, style_key: str, clock_mode: str = "12h_both") -> Image.Image:
+    if not style_key:
+        return img
+    hdir = pathlib.Path(__file__).resolve().parent / "watch_hands"
+    if not hdir.is_dir():
+        return img
+    sz = img.width
+    now = datetime.datetime.now(datetime.timezone.utc) if clock_mode in ("utc_both", "utc_12h", "utc_24h") else datetime.datetime.now()
+    sec_ang = (now.second + now.microsecond / 1_000_000.0) * 6.0
+    min_ang = (now.minute + now.second / 60.0) * 6.0
+    if clock_mode in ("24h_both", "24h_utc", "utc_24h"):
+        hr_ang = ((now.hour % 24) + now.minute / 60.0) * 15.0
+    else:
+        hr_ang = ((now.hour % 12) + now.minute / 60.0) * 30.0
+    base = img.convert("RGBA")
+    for part, ang in (("hour", hr_ang), ("minute", min_ang), ("second", sec_ang)):
+        ck = (style_key, part, sz)
+        im_h = _HAND_PNG_CACHE.get(ck)
+        if im_h is None:
+            fp = hdir / f"{style_key}_{part}.png"
+            if not fp.is_file():
+                continue
+            im_h = Image.open(fp).convert("RGBA")
+            if im_h.size != (sz, sz):
+                im_h = im_h.resize((sz, sz), Image.Resampling.LANCZOS)
+            _HAND_PNG_CACHE[ck] = im_h
+        rot_h = im_h.rotate(-ang, resample=Image.Resampling.BICUBIC, expand=False)
+        base.alpha_composite(rot_h)
+    return base.convert("RGB")
+
+
 def render_custom_theme_image(
     theme: dict,
     cpu_temp: float = 44.0,
@@ -423,7 +469,7 @@ def render_custom_theme_image(
         span = int(360 * max(cpu_pct, gpu_pct))
         if span > 2:
             draw.arc(box, start=-90, end=-90 + span, fill=lc, width=rw)
-    elif ring_style in GAUGE_STYLE_KEYS:
+    elif ring_style in GAUGE_STYLE_KEYS and not (theme.get("hand_style") and ring_style == "analog_clock_hands_only"):
         _tm = theme.get("clock_mode", "12h_both")
         _atz = "utc" if _tm in ("utc_both", "utc_12h", "utc_24h") else ("24h" if _tm in ("24h_both", "24h_utc") else "12h")
         _num_pt = int(theme.get("dial_num_size", 20))
@@ -485,6 +531,8 @@ def render_custom_theme_image(
             bbox = draw.textbbox((x, y), txt, font=fnt, anchor="mm")
             draw.rectangle((bbox[0] - 6, bbox[1] - 4, bbox[2] + 6, bbox[3] + 4), outline=(250, 204, 21), width=2)
 
+    if theme.get("hand_style"):
+        img = _composite_png_hands(img, str(theme.get("hand_style", "")), str(theme.get("clock_mode", "12h_both")))
     if rotation:
         img = img.rotate(-int(rotation), expand=False)
     return img
@@ -627,7 +675,7 @@ class ThemeDesignerWidget(QWidget):
         body = QVBoxLayout()
         left_col = QVBoxLayout()
         self.canvas = ThemeCanvasWidget()
-        self.canvas.preview_brightness = int(self.ts_br_sl.value()) if hasattr(self, "ts_br_sl") else int(self.cur_theme.get("_preview_brightness", 85)); self.canvas.set_theme(self.cur_theme)
+        self.canvas.preview_brightness = int(self.ts_br_sl.value()) if hasattr(self, "ts_br_sl") else int(self.cur_theme.get("_preview_brightness", 85)); self.canvas.set_theme(self.cur_theme); (self.canvas_bot.set_theme(self.cur_theme) if hasattr(self, "canvas_bot") else None)
         self.canvas.elementSelected.connect(self._sync_el_controls)
         self.canvas.elementMoved.connect(lambda *_: self._persist_draft())
         left_col.addWidget(self.canvas, 0, Qt.AlignmentFlag.AlignCenter)
@@ -665,7 +713,14 @@ class ThemeDesignerWidget(QWidget):
         cur_img = str(self.cur_theme.get("bg_image", ""))
         self.watch_dial_cb.setCurrentIndex(next((i for i, x in enumerate(self._watch_dials) if x[1] and x[1] == cur_img), 0))
         self.watch_dial_cb.currentIndexChanged.connect(self._on_watch_dial_selected)
-        bg_r1.addWidget(bgl); bg_r1.addWidget(self.bg_mode_cb); bg_r1.addSpacing(8); self.watch_dial_cb.setFixedWidth(155); bg_r1.addWidget(wdl); bg_r1.addWidget(self.watch_dial_cb); bg_r1.addStretch(1); ctrl.addLayout(bg_r1)
+        hsl = QLabel("Hands"); hsl.setStyleSheet("font-size:12px;color:#cbd5e1;background:transparent")
+        self.hand_style_cb = QComboBox()
+        self.hand_style_cb.setFixedWidth(155)
+        self.hand_style_cb.addItems([x[0] for x in WATCH_HAND_STYLES])
+        cur_hs = str(self.cur_theme.get("hand_style", ""))
+        self.hand_style_cb.setCurrentIndex(next((i for i, x in enumerate(WATCH_HAND_STYLES) if x[1] == cur_hs), 0))
+        self.hand_style_cb.currentIndexChanged.connect(self._on_hand_style_changed)
+        bg_r1.addWidget(bgl); bg_r1.addWidget(self.bg_mode_cb); bg_r1.addSpacing(8); self.watch_dial_cb.setFixedWidth(148); bg_r1.addWidget(wdl); bg_r1.addWidget(self.watch_dial_cb); bg_r1.addSpacing(8); bg_r1.addWidget(hsl); bg_r1.addWidget(self.hand_style_cb); bg_r1.addStretch(1); ctrl.addLayout(bg_r1)
 
         self._theme_col_btns = {}
         bg_r2 = QHBoxLayout()
@@ -798,10 +853,12 @@ class ThemeDesignerWidget(QWidget):
         self.el_font_cb.addItems(el_labels); self.el_font_cb.currentIndexChanged.connect(self._on_el_combo_changed)
         self.el_pos_cb = QComboBox(); self.el_pos_cb.setFixedWidth(130); self.el_pos_cb.setFixedHeight(32)
         self.el_pos_cb.addItems(el_labels); self.el_pos_cb.currentIndexChanged.connect(self._on_el_combo_changed)
+        def _hdash(hex_col: str, width_px: int = 24):
+            f = QFrame(); f.setFixedSize(width_px, 3); f.setStyleSheet(f"background:{hex_col};border-radius:1px;border:none"); return f
         lbl_col.addWidget(self.el_font_cb); lbl_col.addWidget(self.el_pos_cb)
 
         btn_col = QVBoxLayout(); btn_col.setSpacing(8)
-        pt_row = QHBoxLayout(); pt_row.addStretch(1)
+        pt_row = QHBoxLayout(); pt_row.addSpacing(2)
         pt_qss = "background:#334155;color:#f8fafc;font-size:22px;font-weight:bold;padding:0px;padding-bottom:2px"
         self.el_font_minus_btn = QPushButton("−"); self.el_font_minus_btn.setFixedSize(36, 32); self.el_font_minus_btn.setStyleSheet(pt_qss)
         self.el_font_minus_btn.clicked.connect(lambda: self._step_selected_el_size(-2))
@@ -809,9 +866,9 @@ class ThemeDesignerWidget(QWidget):
         self.el_sz_lbl.setStyleSheet("font-size:13px;font-weight:bold;color:#38bdf8;background:transparent")
         self.el_font_plus_btn = QPushButton("+"); self.el_font_plus_btn.setFixedSize(36, 32); self.el_font_plus_btn.setStyleSheet(pt_qss)
         self.el_font_plus_btn.clicked.connect(lambda: self._step_selected_el_size(2))
-        pt_row.addWidget(self.el_font_minus_btn); pt_row.addWidget(self.el_sz_lbl); pt_row.addWidget(self.el_font_plus_btn); pt_row.addStretch(1)
+        pt_row.addWidget(_hdash("#38bdf8", 74)); pt_row.addSpacing(5); pt_row.addWidget(self.el_font_minus_btn); pt_row.addWidget(self.el_sz_lbl); pt_row.addWidget(self.el_font_plus_btn); pt_row.addSpacing(5); pt_row.addWidget(_hdash("#38bdf8", 138)); pt_row.addStretch(1)
 
-        pos_row = QHBoxLayout(); pos_row.addSpacing(61)
+        pos_row = QHBoxLayout(); pos_row.addSpacing(2); pos_row.addWidget(_hdash("#ef4444", 56)); pos_row.addSpacing(5)
         pos_qss = "background:#334155;color:#f8fafc;font-size:15px;padding:0px"
         for sym, dx, dy in (("◀", -4, 0), ("▶", 4, 0), ("▲", 0, -4), ("▼", 0, 4)):
             b = QPushButton(sym); b.setFixedSize(34, 32); b.setStyleSheet(pos_qss)
@@ -819,7 +876,7 @@ class ThemeDesignerWidget(QWidget):
             pos_row.addWidget(b)
         self.el_pos_lbl = QLabel("140, 120"); self.el_pos_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter); self.el_pos_lbl.setFixedWidth(58)
         self.el_pos_lbl.setStyleSheet("font-size:11px;font-weight:bold;color:#38bdf8;background:transparent")
-        pos_row.addWidget(self.el_pos_lbl); pos_row.addStretch(1)
+        pos_row.addSpacing(5); pos_row.addWidget(_hdash("#ef4444", 14)); pos_row.addWidget(self.el_pos_lbl); pos_row.addWidget(_hdash("#ef4444", 46)); pos_row.addStretch(1)
 
         btn_col.addLayout(pt_row); btn_col.addLayout(pos_row)
         r_lbl_col = QVBoxLayout(); r_lbl_col.setSpacing(8)
@@ -830,7 +887,7 @@ class ThemeDesignerWidget(QWidget):
         self.el_extra_bot_cb = QComboBox(); self.el_extra_bot_cb.setFixedWidth(130); self.el_extra_bot_cb.setFixedHeight(32)
         self.el_extra_bot_cb.addItems(["None (Off)"] + extra_labels); self.el_extra_bot_cb.currentIndexChanged.connect(self._on_extra_combo_changed)
         r_lbl_col.addWidget(self.el_extra_top_cb); r_lbl_col.addWidget(self.el_extra_bot_cb)
-        el_adj.addLayout(lbl_col); el_adj.addSpacing(12); el_adj.addLayout(btn_col); el_adj.addSpacing(56); el_adj.addLayout(r_lbl_col); el_adj.addStretch(1)
+        el_adj.addLayout(lbl_col); el_adj.addSpacing(12); el_adj.addLayout(btn_col); el_adj.addSpacing(4); el_adj.addLayout(r_lbl_col); el_adj.addStretch(1)
         ctrl.addLayout(el_adj)
 
         sv_r = QHBoxLayout()
@@ -845,6 +902,13 @@ class ThemeDesignerWidget(QWidget):
         atl = QPushButton("Apply 400×400 TL"); atl.setStyleSheet("background:#7c3aed;color:#fff;font-weight:bold;padding:8px"); atl.clicked.connect(self._apply_to_tl)
         ap_r.addWidget(ah2, 1); ap_r.addWidget(atl, 1); ctrl.addLayout(ap_r)
 
+        ctrl.addSpacing(16)
+        self.canvas_bot = ThemeCanvasWidget()
+        self.canvas_bot.preview_brightness = self.canvas.preview_brightness
+        self.canvas_bot.set_theme(self.cur_theme)
+        self.canvas_bot.elementSelected.connect(self._sync_el_controls)
+        self.canvas_bot.elementMoved.connect(lambda *_: (self.canvas.update(), self._persist_draft()))
+        ctrl.addWidget(self.canvas_bot, 0, Qt.AlignmentFlag.AlignCenter)
         ctrl.addStretch(1); body.addLayout(ctrl, 1); v.addLayout(body); lay.addWidget(box)
         self._sync_theme_color_btns()
         self._sync_el_controls("cpu_val")
@@ -872,14 +936,14 @@ class ThemeDesignerWidget(QWidget):
 
     def _on_shape_changed(self, idx: int):
         self.cur_theme["canvas_shape"] = "square" if idx == 1 else "round"
-        self.canvas.update()
+        self.canvas.update(); (self.canvas_bot.update() if hasattr(self, "canvas_bot") else None)
         self._persist_draft()
 
     def _on_screen_changed(self, idx: int):
         new_sz, old_sz = (480 if idx == 0 else 400), int(self.cur_theme.get("size", 480))
         if new_sz != old_sz:
             self.cur_theme = self._scaled_copy(new_sz)
-            self.canvas.preview_brightness = int(self.ts_br_sl.value()) if hasattr(self, "ts_br_sl") else int(self.cur_theme.get("_preview_brightness", 85)); self.canvas.set_theme(self.cur_theme); self._sync_theme_color_btns(); self._sync_el_controls(self.canvas.selected_key); self._persist_draft()
+            self.canvas.preview_brightness = int(self.ts_br_sl.value()) if hasattr(self, "ts_br_sl") else int(self.cur_theme.get("_preview_brightness", 85)); self.canvas.set_theme(self.cur_theme); (self.canvas_bot.set_theme(self.cur_theme) if hasattr(self, "canvas_bot") else None); self._sync_theme_color_btns(); self._sync_el_controls(self.canvas.selected_key); self._persist_draft()
 
     def _on_template_selected(self, name: str):
         if name in BUILTIN_TEMPLATES:
@@ -899,15 +963,20 @@ class ThemeDesignerWidget(QWidget):
                 self.clk_mode_cb.blockSignals(True)
                 self.clk_mode_cb.setCurrentIndex(next((i for i, x in enumerate(self._clk_modes) if x[1] == _cm_now), 0))
                 self.clk_mode_cb.blockSignals(False)
-            self.canvas.preview_brightness = int(self.ts_br_sl.value()) if hasattr(self, "ts_br_sl") else int(self.cur_theme.get("_preview_brightness", 85)); self.canvas.set_theme(self.cur_theme); self._sync_theme_color_btns(); self._sync_el_controls(self.canvas.selected_key); self._persist_draft()
+            if hasattr(self, "hand_style_cb"):
+                _hs_now = str(self.cur_theme.get("hand_style", ""))
+                self.hand_style_cb.blockSignals(True)
+                self.hand_style_cb.setCurrentIndex(next((i for i, x in enumerate(WATCH_HAND_STYLES) if x[1] == _hs_now), 0))
+                self.hand_style_cb.blockSignals(False)
+            self.canvas.preview_brightness = int(self.ts_br_sl.value()) if hasattr(self, "ts_br_sl") else int(self.cur_theme.get("_preview_brightness", 85)); self.canvas.set_theme(self.cur_theme); (self.canvas_bot.set_theme(self.cur_theme) if hasattr(self, "canvas_bot") else None); self._sync_theme_color_btns(); self._sync_el_controls(self.canvas.selected_key); self._persist_draft()
 
     def _on_bg_mode_changed(self, idx: int):
-        self.cur_theme["bg_mode"] = ("solid", "gradient", "image")[idx]; self._sync_theme_color_btns(); self.canvas.update(); self._persist_draft()
+        self.cur_theme["bg_mode"] = ("solid", "gradient", "image")[idx]; self._sync_theme_color_btns(); self.canvas.update(); (self.canvas_bot.update() if hasattr(self, "canvas_bot") else None); self._persist_draft()
 
     def _pick_theme_color(self, field: str):
         ic = QColor(*self.cur_theme.get(field, [15, 23, 42])); QColorDialog.setCustomColor(0, ic); col = QColorDialog.getColor(ic, self, f"Pick {field}", QColorDialog.ColorDialogOption.DontUseNativeDialog)
         if col.isValid():
-            self.cur_theme[field] = [col.red(), col.green(), col.blue()]; self._sync_theme_color_btns(); self.canvas.update(); self._persist_draft()
+            self.cur_theme[field] = [col.red(), col.green(), col.blue()]; self._sync_theme_color_btns(); self.canvas.update(); (self.canvas_bot.update() if hasattr(self, "canvas_bot") else None); self._persist_draft()
 
     def _on_watch_dial_selected(self, idx: int):
         if 0 <= idx < len(self._watch_dials):
@@ -918,10 +987,11 @@ class ThemeDesignerWidget(QWidget):
                 self.cur_theme["bg_image"] = path; self.cur_theme["bg_mode"] = "image"; self.bg_mode_cb.setCurrentIndex(2)
                 self.cur_theme["ring_style"] = "analog_clock_hands_only"; self.cur_theme["show_dividers"] = False
                 for el in self.cur_theme.get("elements", {}).values(): el["visible"] = False
-            self._sync_theme_color_btns(); self.canvas.update(); self._persist_draft()
+            self._sync_theme_color_btns(); self.canvas.update(); (self.canvas_bot.update() if hasattr(self, "canvas_bot") else None); self._persist_draft()
 
     def _pick_bg_image(self):
-        fn, _ = QFileDialog.getOpenFileName(self, "Select Wallpaper Image", str(pathlib.Path.home()), "Images (*.png *.jpg *.jpeg *.webp *.svg)")
+        _dials_dir = pathlib.Path(__file__).resolve().parent / "watch_dials"
+        fn, _ = QFileDialog.getOpenFileName(self, "Select Wallpaper Image", str(_dials_dir if _dials_dir.is_dir() else pathlib.Path.home()), "Images (*.png *.jpg *.jpeg *.webp *.svg)")
         if fn and fn.lower().endswith(".svg"):
             from PyQt6.QtSvg import QSvgRenderer
             from PyQt6.QtGui import QImage, QPainter
@@ -931,10 +1001,10 @@ class ThemeDesignerWidget(QWidget):
             qp = QPainter(qi); ren.render(qp); qp.end(); qi.save(str(out_png), "PNG")
             fn = str(out_png)
         if fn:
-            self.cur_theme["bg_image"] = fn; self.cur_theme["bg_mode"] = "image"; self.bg_mode_cb.setCurrentIndex(2); self._sync_theme_color_btns(); self.canvas.update(); self._persist_draft()
+            self.cur_theme["bg_image"] = fn; self.cur_theme["bg_mode"] = "image"; self.bg_mode_cb.setCurrentIndex(2); self._sync_theme_color_btns(); self.canvas.update(); (self.canvas_bot.update() if hasattr(self, "canvas_bot") else None); self._persist_draft()
 
     def _on_ring_changed(self, idx: int):
-        self.cur_theme["ring_style"] = ("dual_arcs", "full_ring", "minimal_ticks", "none", "tach_needle", "speedo_needle", "analog_clock_dark", "analog_clock_chrono", "analog_clock_skeleton")[idx]; self.canvas.update(); self._persist_draft()
+        self.cur_theme["ring_style"] = ("dual_arcs", "full_ring", "minimal_ticks", "none", "tach_needle", "speedo_needle", "analog_clock_dark", "analog_clock_chrono", "analog_clock_skeleton")[idx]; self.canvas.update(); (self.canvas_bot.update() if hasattr(self, "canvas_bot") else None); self._persist_draft()
 
     def _step_tick_dim(self, key: str, delta: int, lo: int, hi: int):
         default_v = 12 if key == "tick_len" else 3
@@ -942,7 +1012,7 @@ class ThemeDesignerWidget(QWidget):
         self.cur_theme[key] = nxt
         self.tk_lbl.setText(f"H:{int(self.cur_theme.get('tick_len', 12))}")
         self.tk_w_lbl.setText(f"W:{int(self.cur_theme.get('tick_width', 3))}")
-        self.canvas.update(); self._persist_draft()
+        self.canvas.update(); (self.canvas_bot.update() if hasattr(self, "canvas_bot") else None); self._persist_draft()
 
     def _refresh_needle_step_labels(self):
         tgt = getattr(self, "_needle_edit_target", "hand")
@@ -959,34 +1029,34 @@ class ThemeDesignerWidget(QWidget):
         elif tgt == "peg" and key == "needle_width": key, lo, hi = "peg_size", 4, 42
         defs = {"needle_len": 85, "needle_width": 5, "dial_num_size": 20, "center_len": 85, "center_width": 2, "peg_size": 12, "peg_ring_w": 3}
         self.cur_theme[key] = max(lo, min(hi, int(self.cur_theme.get(key, defs[key])) + delta))
-        self._refresh_needle_step_labels(); self.canvas.update(); self._persist_draft()
+        self._refresh_needle_step_labels(); self.canvas.update(); (self.canvas_bot.update() if hasattr(self, "canvas_bot") else None); self._persist_draft()
 
     def _step_peg_size(self, delta: int):
         nxt = max(4, min(42, int(self.cur_theme.get("peg_size", 12)) + delta))
         self.cur_theme["peg_size"] = nxt
         self.pg_lbl.setText(f"P:{nxt}")
-        self.canvas.update(); self._persist_draft()
+        self.canvas.update(); (self.canvas_bot.update() if hasattr(self, "canvas_bot") else None); self._persist_draft()
 
     def _pick_needle_peg_color(self):
         self._needle_edit_target = "peg"; self._refresh_needle_step_labels()
         cur = self.cur_theme.get("peg_color") or self.cur_theme.get("needle_color", [56, 189, 248])
         ic = QColor(*cur); QColorDialog.setCustomColor(0, ic)
         col = QColorDialog.getColor(ic, self, "Pick Center Pivot Peg Color", QColorDialog.ColorDialogOption.DontUseNativeDialog)
-        if col.isValid(): self.cur_theme["peg_color"] = [col.red(), col.green(), col.blue()]; self._sync_theme_color_btns(); self.canvas.update(); self._persist_draft()
+        if col.isValid(): self.cur_theme["peg_color"] = [col.red(), col.green(), col.blue()]; self._sync_theme_color_btns(); self.canvas.update(); (self.canvas_bot.update() if hasattr(self, "canvas_bot") else None); self._persist_draft()
 
     def _pick_needle_color(self):
         self._needle_edit_target = "hand"; self._refresh_needle_step_labels()
         cur = self.cur_theme.get("needle_color") or self.cur_theme.get("tick_color", [56, 189, 248])
         ic = QColor(*cur); QColorDialog.setCustomColor(0, ic)
         col = QColorDialog.getColor(ic, self, "Pick Needle / Clock Hand Color", QColorDialog.ColorDialogOption.DontUseNativeDialog)
-        if col.isValid(): self.cur_theme["needle_color"] = [col.red(), col.green(), col.blue()]; self._sync_theme_color_btns(); self.canvas.update(); self._persist_draft()
+        if col.isValid(): self.cur_theme["needle_color"] = [col.red(), col.green(), col.blue()]; self._sync_theme_color_btns(); self.canvas.update(); (self.canvas_bot.update() if hasattr(self, "canvas_bot") else None); self._persist_draft()
 
     def _pick_needle_center_color(self):
         self._needle_edit_target = "center"; self._refresh_needle_step_labels()
         cur = self.cur_theme.get("needle_center_color", [56, 189, 248])
         ic = QColor(*cur); QColorDialog.setCustomColor(0, ic)
         col = QColorDialog.getColor(ic, self, "Pick Needle Center Inlay Color", QColorDialog.ColorDialogOption.DontUseNativeDialog)
-        if col.isValid(): self.cur_theme["needle_center_color"] = [col.red(), col.green(), col.blue()]; self._sync_theme_color_btns(); self.canvas.update(); self._persist_draft()
+        if col.isValid(): self.cur_theme["needle_center_color"] = [col.red(), col.green(), col.blue()]; self._sync_theme_color_btns(); self.canvas.update(); (self.canvas_bot.update() if hasattr(self, "canvas_bot") else None); self._persist_draft()
 
     def _pick_tick_color(self):
         cur = self.cur_theme.get("tick_color") or self.cur_theme.get("ring_left_color", [125, 211, 252])
@@ -994,15 +1064,24 @@ class ThemeDesignerWidget(QWidget):
         col = QColorDialog.getColor(ic, self, "Pick Minimal Ticks Color", QColorDialog.ColorDialogOption.DontUseNativeDialog)
         if col.isValid():
             self.cur_theme["tick_color"] = [col.red(), col.green(), col.blue()]
-            self._sync_theme_color_btns(); self.canvas.update(); self._persist_draft()
+            self._sync_theme_color_btns(); self.canvas.update(); (self.canvas_bot.update() if hasattr(self, "canvas_bot") else None); self._persist_draft()
 
     def _on_clock_mode_changed(self, idx: int):
         if 0 <= idx < len(self._clk_modes):
             self.cur_theme["clock_mode"] = self._clk_modes[idx][1]
-            self.canvas.update(); self._persist_draft()
+            self.canvas.update(); (self.canvas_bot.update() if hasattr(self, "canvas_bot") else None); self._persist_draft()
+
+    def _on_hand_style_changed(self, idx: int):
+        if 0 <= idx < len(WATCH_HAND_STYLES):
+            self.cur_theme["hand_style"] = WATCH_HAND_STYLES[idx][1]
+            if self.cur_theme["hand_style"] and self.cur_theme.get("ring_style") in ("dual_arcs", "full_ring", "minimal_ticks", "none"):
+                self.cur_theme["ring_style"] = "analog_clock_hands_only"
+                if hasattr(self, "ring_cb"):
+                    self.ring_cb.blockSignals(True); self.ring_cb.setCurrentIndex(3); self.ring_cb.blockSignals(False)
+            self.canvas.update(); (self.canvas_bot.update() if hasattr(self, "canvas_bot") else None); self._persist_draft()
 
     def _on_div_toggled(self, chk: bool):
-        self.cur_theme["show_dividers"] = bool(chk); self.canvas.update(); self._persist_draft()
+        self.cur_theme["show_dividers"] = bool(chk); self.canvas.update(); (self.canvas_bot.update() if hasattr(self, "canvas_bot") else None); self._persist_draft()
 
     def _ensure_extra_elements(self):
         base = default_theme(int(self.cur_theme.get("size", 480)))["elements"]
@@ -1015,7 +1094,8 @@ class ThemeDesignerWidget(QWidget):
             k = self._el_keys[idx]
             if k in ("cpu_load", "gpu_load", "gpu_edge", "gpu_junc", "ssd1_temp", "ssd2_temp", "ssd3_temp", "ssd4_temp", "uptime"):
                 self.cur_theme["elements"][k]["visible"] = True
-            self.canvas.selected_key = k; self.canvas.update(); self._sync_el_controls(k); self._persist_draft()
+            self.canvas.selected_key = k
+        if hasattr(self, "canvas_bot"): self.canvas_bot.selected_key = k; self.canvas.update(); (self.canvas_bot.update() if hasattr(self, "canvas_bot") else None); self._sync_el_controls(k); self._persist_draft()
     def _on_extra_combo_changed(self, idx: int):
         self._ensure_extra_elements()
         avail = [k for k in EXTRA_TELEM_KEYS if k in default_theme(480)["elements"]]
@@ -1026,11 +1106,12 @@ class ThemeDesignerWidget(QWidget):
             if ek in self.cur_theme["elements"]:
                 self.cur_theme["elements"][ek]["visible"] = (ek in keep)
         if 1 <= idx <= len(avail):
-            k = avail[idx - 1]; self.canvas.selected_key = k; self._sync_el_controls(k)
+            k = avail[idx - 1]; self.canvas.selected_key = k
+        if hasattr(self, "canvas_bot"): self.canvas_bot.selected_key = k; self._sync_el_controls(k)
         else:
             self.canvas.selected_key = self._el_keys[0] if self._el_keys else "cpu_temp"
             self._sync_el_controls(self.canvas.selected_key)
-        self.canvas.update(); self._persist_draft()
+        self.canvas.update(); (self.canvas_bot.update() if hasattr(self, "canvas_bot") else None); self._persist_draft()
 
     def _sync_el_controls(self, key: str):
         if key not in self.cur_theme.get("elements", {}): return
@@ -1061,7 +1142,8 @@ class ThemeDesignerWidget(QWidget):
         self.ts_br_lbl.setText(f"{v}%")
         self.cur_theme["_preview_brightness"] = v
         self.canvas.preview_brightness = v
-        self.canvas.repaint()
+        if hasattr(self, "canvas_bot"): self.canvas_bot.preview_brightness = v
+        self.canvas.repaint(); (self.canvas_bot.repaint() if hasattr(self, "canvas_bot") else None)
         if int(self.cur_theme.get("size", 480)) >= 480:
             if hasattr(self.suite, "h2_br_sl"):
                 self.suite.h2_br_sl.setValue(v)
@@ -1075,17 +1157,17 @@ class ThemeDesignerWidget(QWidget):
 
     def _on_el_vis_toggled(self, chk: bool):
         k = self.canvas.selected_key
-        if k in self.cur_theme["elements"]: self.cur_theme["elements"][k]["visible"] = bool(chk); self.canvas.update(); self._persist_draft()
+        if k in self.cur_theme["elements"]: self.cur_theme["elements"][k]["visible"] = bool(chk); self.canvas.update(); (self.canvas_bot.update() if hasattr(self, "canvas_bot") else None); self._persist_draft()
 
     def _on_el_text_edited(self, txt: str):
         k = self.canvas.selected_key
-        if k in self.cur_theme["elements"]: self.cur_theme["elements"][k]["text"] = txt; self.canvas.update(); self._persist_draft()
+        if k in self.cur_theme["elements"]: self.cur_theme["elements"][k]["text"] = txt; self.canvas.update(); (self.canvas_bot.update() if hasattr(self, "canvas_bot") else None); self._persist_draft()
 
     def _pick_el_color(self):
         k = self.canvas.selected_key
         if k in self.cur_theme["elements"]:
             ic = QColor(*self.cur_theme["elements"][k].get("color", [248, 250, 252])); QColorDialog.setCustomColor(0, ic); col = QColorDialog.getColor(ic, self, "Pick Text Color", QColorDialog.ColorDialogOption.DontUseNativeDialog)
-            if col.isValid(): self.cur_theme["elements"][k]["color"] = [col.red(), col.green(), col.blue()]; self._tint_btn(self.el_col_btn, self.cur_theme["elements"][k]["color"]); self.canvas.update(); self._persist_draft()
+            if col.isValid(): self.cur_theme["elements"][k]["color"] = [col.red(), col.green(), col.blue()]; self._tint_btn(self.el_col_btn, self.cur_theme["elements"][k]["color"]); self.canvas.update(); (self.canvas_bot.update() if hasattr(self, "canvas_bot") else None); self._persist_draft()
 
     def _nudge_selected_el(self, dx: int, dy: int):
         k = self.canvas.selected_key
@@ -1094,14 +1176,14 @@ class ThemeDesignerWidget(QWidget):
             el = self.cur_theme["elements"][k]
             el["x"] = max(12, min(sz - 12, int(el.get("x", 0)) + dx))
             el["y"] = max(12, min(sz - 12, int(el.get("y", 0)) + dy))
-            self._sync_el_controls(k); self.canvas.update(); self._persist_draft()
+            self._sync_el_controls(k); self.canvas.update(); (self.canvas_bot.update() if hasattr(self, "canvas_bot") else None); self._persist_draft()
 
     def _step_selected_el_size(self, delta: int):
         k = self.canvas.selected_key
         if k in self.cur_theme["elements"]:
             el = self.cur_theme["elements"][k]
             el["size"] = max(10, min(88, int(el.get("size", 22)) + delta))
-            self._sync_el_controls(k); self.canvas.update(); self._persist_draft()
+            self._sync_el_controls(k); self.canvas.update(); (self.canvas_bot.update() if hasattr(self, "canvas_bot") else None); self._persist_draft()
 
     def _reload_saved_themes_list(self):
         self.saved_cb.clear()
@@ -1121,7 +1203,7 @@ class ThemeDesignerWidget(QWidget):
         if fp.exists():
             self.cur_theme = json.loads(fp.read_text())
             self.screen_cb.blockSignals(True); self.screen_cb.setCurrentIndex(0 if int(self.cur_theme.get("size", 480)) == 480 else 1); self.screen_cb.blockSignals(False); self.shape_cb.blockSignals(True); self.shape_cb.setCurrentIndex(1 if self.cur_theme.get("canvas_shape", "round") == "square" else 0); self.shape_cb.blockSignals(False)
-            self.canvas.preview_brightness = int(self.ts_br_sl.value()) if hasattr(self, "ts_br_sl") else int(self.cur_theme.get("_preview_brightness", 85)); self.canvas.set_theme(self.cur_theme); self._sync_theme_color_btns(); self._sync_el_controls(self.canvas.selected_key); self._persist_draft()
+            self.canvas.preview_brightness = int(self.ts_br_sl.value()) if hasattr(self, "ts_br_sl") else int(self.cur_theme.get("_preview_brightness", 85)); self.canvas.set_theme(self.cur_theme); (self.canvas_bot.set_theme(self.cur_theme) if hasattr(self, "canvas_bot") else None); self._sync_theme_color_btns(); self._sync_el_controls(self.canvas.selected_key); self._persist_draft()
             self.suite.show_status(f"Loaded custom theme '{fp.stem}' ✓")
 
     def _delete_selected_saved_theme(self):

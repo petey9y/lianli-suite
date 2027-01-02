@@ -644,18 +644,28 @@ class StandaloneSuite(QWidget):
         )
         sw_grid = QGridLayout()
         sw_grid.setContentsMargins(0, 0, 0, 0)
-        sw_grid.setHorizontalSpacing(14)
+        sw_grid.setHorizontalSpacing(8)
         sw_grid.setVerticalSpacing(4)
         sw_grid.setColumnStretch(0, 1)
-        sw_grid.setColumnStretch(1, 1)
+        sw_grid.setColumnStretch(1, 0)
+        sw_grid.setColumnStretch(2, 1)
         for idx, (lbl, val, row_i, col_i) in enumerate(opts):
             rb = QRadioButton(lbl)
             rb.setStyleSheet(rb_qss)
             rb.setChecked(self.state.get("mode", "windows_hold") == val)
-            rb.toggled.connect(lambda chk, v=val: self.on_mode(v) if chk else None)
+            rb.toggled.connect(lambda chk, v=val: (self._clear_fan_lights_off_for_all_on() if v == "all_on" else None, self.on_mode(v)) if chk else None)
             self.bg.addButton(rb, idx)
             sw_grid.addWidget(rb, row_i, col_i)
             self.radios[val] = rb
+        self.fan_lights_off_chk = QCheckBox("Fan Lights Off")
+        self.fan_lights_off_chk.setChecked(bool(self.state.get("fan_lights_off", False)))
+        self.fan_lights_off_chk.setStyleSheet(
+            "QCheckBox{spacing:8px;padding:3px;font-size:13px;font-weight:bold;color:#facc15;background:transparent} "
+            "QCheckBox::indicator{width:15px;height:15px;border-radius:3px;border:2px solid #ca8a04;background:#0f172a} "
+            "QCheckBox::indicator:checked{background:#eab308;border:2px solid #fde047}"
+        )
+        self.fan_lights_off_chk.toggled.connect(self.on_fan_lights_off_toggled)
+        sw_grid.addWidget(self.fan_lights_off_chk, 0, 2)
         swl.addLayout(sw_grid)
         self.tl_chk = QCheckBox("TL Rear Fan Lighting ON (Uncheck to turn TL frame LEDs OFF)")
         self.tl_chk.setChecked(bool(self.state.get("tl_enabled", True)))
@@ -847,7 +857,7 @@ class StandaloneSuite(QWidget):
                 inv = list((int(round(o_base[k] * (1.0 - mix) + c_base[k] * mix)) for k in range(3)))
                 c, i, o = blend, inv, blend
             out.append(dict(
-                Center=list((0, 0, 0)) if mode == "off_center" else c,
+                Center=list((0, 0, 0)) if (self.state.get("fan_lights_off") or mode == "off_center") else c,
                 Inner=list((0, 0, 0)) if mode in ("off_inner", "off_inner_outer") else i,
                 Outer=list((0, 0, 0)) if mode in ("off_outer", "off_inner_outer") else o,
             ))
@@ -968,7 +978,7 @@ class StandaloneSuite(QWidget):
                     for idx in (*range(8, 18), *range(26, 36)): fan[idx] = iv
                     for idx in (*range(18, 26), *range(36, 44)): fan[idx] = bl
 
-                if mode == "off_center":
+                if self.state.get("fan_lights_off") or mode == "off_center":
                     for idx in range(0, 8): fan[idx] = [0, 0, 0]
                 if mode in ("off_inner", "off_inner_outer"):
                     for idx in (*range(8, 18), *range(26, 36)): fan[idx] = [0, 0, 0]
@@ -1157,7 +1167,8 @@ class StandaloneSuite(QWidget):
                 blue = list((0, 170, 255))
                 mode = self.state.get("mode", "windows_hold")
                 cols = self.state.get("windows_colors", self.state["colors"]) if mode == "windows_hold" else self.state["colors"]
-                base_c = list((0, 0, 0)) if mode == "off_center" else list(cols["Center"])
+                _flo = bool(self.state.get("fan_lights_off", False))
+                base_c = list((0, 0, 0)) if (_flo or mode == "off_center") else list(cols["Center"])
                 base_i = list((0, 0, 0)) if mode in ("off_inner", "off_inner_outer") else list(cols["Inner"])
                 base_o = list((0, 0, 0)) if mode in ("off_outer", "off_inner_outer") else list(cols["Outer"])
                 use_pf = bool(self.state.get("per_fan_rgb_enabled", False))
@@ -1177,7 +1188,7 @@ class StandaloneSuite(QWidget):
                             elif use_pf:
                                 ent = self._get_per_fan_entry(min(11, g_num))
                                 zones.append(dict(
-                                    Center=list((0, 0, 0)) if mode == "off_center" else list(ent["Center"]),
+                                    Center=list((0, 0, 0)) if (_flo or mode == "off_center") else list(ent["Center"]),
                                     Inner=list((0, 0, 0)) if mode in ("off_inner", "off_inner_outer") else list(ent["Inner"]),
                                     Outer=list((0, 0, 0)) if mode in ("off_outer", "off_inner_outer") else list(ent["Outer"]),
                                 ))
@@ -1235,7 +1246,7 @@ class StandaloneSuite(QWidget):
             global_fan_num = min(11, offset + local_i + 1)
             ent = self._get_per_fan_entry(global_fan_num)
             zones.append({
-                "Center": [0, 0, 0] if mode == "off_center" else list(ent["Center"]),
+                "Center": [0, 0, 0] if (self.state.get("fan_lights_off") or mode == "off_center") else list(ent["Center"]),
                 "Inner": [0, 0, 0] if mode in ("off_inner", "off_inner_outer") else list(ent["Inner"]),
                 "Outer": [0, 0, 0] if mode in ("off_outer", "off_inner_outer") else list(ent["Outer"]),
             })
@@ -1574,9 +1585,11 @@ class StandaloneSuite(QWidget):
         tl_saved_ex = self._fan_lcd_cfg(0).get("extra_items", [])
         if tl_saved_ex and tl_saved_ex[0] in ["None (Off)", "Coolant Temp", "CPU Freq", "GPU Freq", "RAM Used", "RAM Avail", "MB RAM Freq", "RAM MB °C", "VRAM Used", "VRAM Freq", "VRAM °C", "CPU Watts", "GPU Watts", "Swap Used"]: self.tl_extra_top_cb.setCurrentText(tl_saved_ex[0])
         self.tl_extra_top_cb.currentTextChanged.connect(self.on_tl_extra_target_changed)
-        r3.addWidget(self.lcd_font_target); r3.addSpacing(16); r3.addWidget(self.tl_extra_top_cb); r3.addSpacing(12); r3.addWidget(self.pt_minus_btn)
+        def _tl_vbar(hex_col: str):
+            f = QFrame(); f.setFixedSize(4, 26); f.setStyleSheet(f"background:{hex_col};border-radius:2px;border:none"); return f
+        r3.addWidget(_tl_vbar("#38bdf8")); r3.addSpacing(5); r3.addWidget(self.lcd_font_target); r3.addSpacing(12); r3.addWidget(_tl_vbar("#38bdf8")); r3.addSpacing(5); r3.addWidget(self.tl_extra_top_cb); r3.addSpacing(10); r3.addWidget(_tl_vbar("#38bdf8")); r3.addSpacing(5); r3.addWidget(self.pt_minus_btn)
         r3.addWidget(self.pt_val_lbl)
-        r3.addWidget(self.pt_plus_btn)
+        r3.addWidget(self.pt_plus_btn); r3.addSpacing(6); r3.addWidget(_tl_vbar("#38bdf8"))
         r3.addStretch()
         r3.addWidget(self.lcd_acc_btn)
         lcd_v.addLayout(r3)
@@ -1620,10 +1633,10 @@ class StandaloneSuite(QWidget):
         self.tl_extra_bot_cb.currentTextChanged.connect(self.on_tl_extra_target_changed)
         self.lcd_font_target.setEnabled(self.tl_extra_top_cb.currentText() == "None (Off)")
         self.lcd_pos_target.setEnabled(self.tl_extra_bot_cb.currentText() == "None (Off)")
-        r4.addWidget(self.lcd_pos_target); r4.addSpacing(16); r4.addWidget(self.tl_extra_bot_cb); r4.addSpacing(12); r4.addWidget(self.pos_left_btn)
+        r4.addWidget(_tl_vbar("#ef4444")); r4.addSpacing(5); r4.addWidget(self.lcd_pos_target); r4.addSpacing(12); r4.addWidget(_tl_vbar("#ef4444")); r4.addSpacing(5); r4.addWidget(self.tl_extra_bot_cb); r4.addSpacing(10); r4.addWidget(_tl_vbar("#ef4444")); r4.addSpacing(5); r4.addWidget(self.pos_left_btn)
         r4.addWidget(self.pos_right_btn)
         r4.addWidget(self.pos_up_btn)
-        r4.addWidget(self.pos_down_btn)
+        r4.addWidget(self.pos_down_btn); r4.addSpacing(6); r4.addWidget(_tl_vbar("#ef4444"))
         r4.addWidget(self.pos_xy_lbl)
         r4.addStretch()
         r4.addWidget(rst_btn)
@@ -1641,6 +1654,16 @@ class StandaloneSuite(QWidget):
         b_del_tl.clicked.connect(lambda: self.delete_preset(self.tl_preset_cb))
         r_pre_tl.addWidget(pl_tl); r_pre_tl.addWidget(self.tl_preset_cb, 1); r_pre_tl.addWidget(b_apply_tl); r_pre_tl.addWidget(b_save_tl); r_pre_tl.addWidget(b_del_tl)
         lcd_v.addLayout(r_pre_tl)
+        lcd_v.addSpacing(16)
+        tl_prev_bot_row = QHBoxLayout()
+        self.tl_preview_lbl_bot = QLabel("400x400 Live Preview")
+        self.tl_preview_lbl_bot.setFixedSize(210, 210)
+        self.tl_preview_lbl_bot.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.tl_preview_lbl_bot.setStyleSheet("background:#090d16;border:3px solid #334155;border-radius:105px;color:#64748b;font-size:11px")
+        tl_prev_bot_row.addStretch()
+        tl_prev_bot_row.addWidget(self.tl_preview_lbl_bot)
+        tl_prev_bot_row.addStretch()
+        lcd_v.addLayout(tl_prev_bot_row)
 
         lay.addWidget(lcd_box)
 
@@ -2164,7 +2187,9 @@ class StandaloneSuite(QWidget):
         self.h2_preview_lbl = QLabel("480x480 Live Preview")
         self.h2_preview_lbl.setFixedSize(210, 210)
         self.h2_preview_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.h2_preview_lbl.setStyleSheet(f"background:#090d16;border:3px solid #334155;border-radius:{10 if is_sq else 105}px;color:#64748b;font-size:11px")
+        _sh_qss = f"background:#090d16;border:3px solid #334155;border-radius:{10 if is_sq else 105}px;color:#64748b;font-size:11px"
+        self.h2_preview_lbl.setStyleSheet(_sh_qss)
+        if hasattr(self, "h2_preview_lbl_bot"): self.h2_preview_lbl_bot.setStyleSheet(_sh_qss)
         prev_row.addStretch()
         prev_row.addWidget(self.h2_preview_lbl)
         prev_row.addStretch()
@@ -2352,7 +2377,9 @@ class StandaloneSuite(QWidget):
         self.h2_extra_top_cb = QComboBox(); self.h2_extra_top_cb.setFixedWidth(124); self.h2_extra_top_cb.addItems(["None (Off)", "Coolant Temp", "CPU Freq", "GPU Freq", "RAM Used", "RAM Avail", "MB RAM Freq", "RAM MB °C", "VRAM Used", "VRAM Freq", "VRAM °C", "SSD °C", "CPU Watts", "GPU Watts", "Swap Used"]); saved_ex = self.state.get("h2_lcd_extra_items", [])
         if saved_ex and saved_ex[0] in ["None (Off)", "Coolant Temp", "CPU Freq", "GPU Freq", "RAM Used", "RAM Avail", "MB RAM Freq", "RAM MB °C", "VRAM Used", "VRAM Freq", "VRAM °C", "SSD °C", "CPU Watts", "GPU Watts", "Swap Used"]: self.h2_extra_top_cb.setCurrentText(saved_ex[0])
         self.h2_extra_top_cb.currentTextChanged.connect(self.on_h2_extra_target_changed)
-        r3.addWidget(self.h2_font_target); r3.addSpacing(16); r3.addWidget(self.h2_extra_top_cb); r3.addSpacing(12); r3.addWidget(self.h2_pt_minus); r3.addWidget(self.h2_pt_lbl); r3.addWidget(self.h2_pt_plus); r3.addStretch(); r3.addWidget(self.h2_elem_col_btn)
+        def _vbar(hex_col: str):
+            f = QFrame(); f.setFixedSize(4, 26); f.setStyleSheet(f"background:{hex_col};border-radius:2px;border:none"); return f
+        r3.addWidget(_vbar("#38bdf8")); r3.addSpacing(5); r3.addWidget(self.h2_font_target); r3.addSpacing(12); r3.addWidget(_vbar("#38bdf8")); r3.addSpacing(5); r3.addWidget(self.h2_extra_top_cb); r3.addSpacing(10); r3.addWidget(_vbar("#38bdf8")); r3.addSpacing(5); r3.addWidget(self.h2_pt_minus); r3.addWidget(self.h2_pt_lbl); r3.addWidget(self.h2_pt_plus); r3.addSpacing(6); r3.addWidget(_vbar("#38bdf8")); r3.addStretch(); r3.addWidget(self.h2_elem_col_btn)
         v.addLayout(r3)
 
         r4 = QHBoxLayout()
@@ -2368,7 +2395,8 @@ class StandaloneSuite(QWidget):
             b = QPushButton(sym); b.setFixedSize(34, 32)
             b.setStyleSheet("background:#334155;color:#f8fafc;font-size:15px;padding:0px")
             b.clicked.connect(lambda _=False, x=dx, y=dy: self.nudge_h2_pos(x, y))
-            r4.addWidget(b) if sym != "◀" else (r4.addWidget(self.h2_pos_target), r4.addSpacing(16), r4.addWidget(self.h2_extra_bot_cb), r4.addSpacing(12), r4.addWidget(b))
+            r4.addWidget(b) if sym != "◀" else (r4.addWidget(_vbar("#ef4444")), r4.addSpacing(5), r4.addWidget(self.h2_pos_target), r4.addSpacing(12), r4.addWidget(_vbar("#ef4444")), r4.addSpacing(5), r4.addWidget(self.h2_extra_bot_cb), r4.addSpacing(10), r4.addWidget(_vbar("#ef4444")), r4.addSpacing(5), r4.addWidget(b))
+        r4.addSpacing(6); r4.addWidget(_vbar("#ef4444"))
         pmap = self.state.setdefault("h2_lcd_positions", copy.deepcopy(DEFAULT_STATE["h2_lcd_positions"]))
         x0, y0 = pmap.get("CPU Label", [160, 122])
         self.h2_xy_lbl = QLabel(f"{x0}, {y0}"); self.h2_xy_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter); self.h2_xy_lbl.setFixedWidth(56)
@@ -2390,6 +2418,16 @@ class StandaloneSuite(QWidget):
         b_del_h2.clicked.connect(lambda: self.delete_preset(self.h2_preset_cb))
         r_pre_h2.addWidget(pl_h2); r_pre_h2.addWidget(self.h2_preset_cb, 1); r_pre_h2.addWidget(b_apply_h2); r_pre_h2.addWidget(b_save_h2); r_pre_h2.addWidget(b_del_h2)
         v.addLayout(r_pre_h2)
+        v.addSpacing(16)
+        prev_bot_row = QHBoxLayout()
+        self.h2_preview_lbl_bot = QLabel("480x480 Live Preview")
+        self.h2_preview_lbl_bot.setFixedSize(210, 210)
+        self.h2_preview_lbl_bot.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.h2_preview_lbl_bot.setStyleSheet(f"background:#090d16;border:3px solid #334155;border-radius:{10 if is_sq else 105}px;color:#64748b;font-size:11px")
+        prev_bot_row.addStretch()
+        prev_bot_row.addWidget(self.h2_preview_lbl_bot)
+        prev_bot_row.addStretch()
+        v.addLayout(prev_bot_row)
 
         lay.addWidget(box)
         lay.addStretch()
@@ -3192,7 +3230,10 @@ class StandaloneSuite(QWidget):
         self.state["h2_canvas_shape"] = "square" if is_sq else "round"
         save_state(self.state)
         self.h2_canvas_btn.setText("Canvas: Square" if is_sq else "Canvas: Round")
-        self.h2_preview_lbl.setStyleSheet(f"background:#090d16;border:3px solid #334155;border-radius:{10 if is_sq else 105}px;color:#64748b;font-size:11px")
+        _sh_qss = f"background:#090d16;border:3px solid #334155;border-radius:{10 if is_sq else 105}px;color:#64748b;font-size:11px"
+        self.h2_preview_lbl.setStyleSheet(_sh_qss)
+        if hasattr(self, "h2_preview_lbl_bot"):
+            self.h2_preview_lbl_bot.setStyleSheet(_sh_qss)
         self.show_status(f"480 Preview Canvas: {'Square (Full 480×480)' if is_sq else 'Round (Circular Bezel)'}")
 
     def on_h2_rot_changed(self, idx: int):
@@ -3390,6 +3431,14 @@ class StandaloneSuite(QWidget):
             return
         idx = self.active_lcd_cb.currentIndex()
         cfg = self._fan_lcd_cfg(idx)
+        if pre.get("custom_theme"):
+            cfg["mode"] = "custom_theme"
+            self.state.setdefault("tl_custom_themes", {})[str(idx)] = copy.deepcopy(pre["custom_theme"])
+            self._save_fan_lcd_cfg(idx, cfg)
+            self.on_active_lcd_changed(idx)
+            threading.Thread(target=lambda: self.push_lcd_frame(idx), daemon=True).start()
+            self.show_status(f"Loaded custom theme preset '{name}' onto TL LCD Fan {idx + 1}")
+            return
         cfg["mode"] = "telemetry"
         cfg["split_rings"] = bool(pre.get("split_rings", True))
         cfg["arc_mode"] = pre.get("arc_mode", "CPU / GPU")
@@ -3405,6 +3454,15 @@ class StandaloneSuite(QWidget):
         name = self.h2_preset_cb.currentText()
         pre = copy.deepcopy(self._get_gauge_presets().get(name))
         if not pre:
+            return
+        if pre.get("custom_theme"):
+            self.state["h2_lcd_mode"] = "custom_theme"
+            self.state["h2_custom_theme"] = copy.deepcopy(pre["custom_theme"])
+            if hasattr(self, "h2_mode_cb"):
+                self.h2_mode_cb.blockSignals(True); self.h2_mode_cb.setCurrentIndex(4); self.h2_mode_cb.blockSignals(False)
+            save_state(self.state)
+            threading.Thread(target=self.push_h2_frame, daemon=True).start()
+            self.show_status(f"Loaded custom theme preset '{name}' onto HydroShift II LCD (480x480)")
             return
         self.state["h2_lcd_mode"] = "telemetry"
         if hasattr(self, "h2_mode_cb"): self.h2_mode_cb.blockSignals(True); self.h2_mode_cb.setCurrentIndex(0); self.h2_mode_cb.blockSignals(False)
@@ -3445,8 +3503,11 @@ class StandaloneSuite(QWidget):
                 "positions": {k: [int(round(xy[0] / 1.2)), int(round(xy[1] / 1.2))] for k, xy in self.state["h2_lcd_positions"].items()},
                 "colors": copy.deepcopy(self.state["h2_lcd_colors"]),
             }
+            if self.state.get("h2_lcd_mode") == "custom_theme" and self.state.get("h2_custom_theme"):
+                entry["custom_theme"] = copy.deepcopy(self.state["h2_custom_theme"])
         else:
-            cfg = self._fan_lcd_cfg(self.active_lcd_cb.currentIndex())
+            idx = self.active_lcd_cb.currentIndex()
+            cfg = self._fan_lcd_cfg(idx)
             entry = {
                 "split_rings": bool(cfg["split_rings"]),
                 "arc_mode": cfg["arc_mode"],
@@ -3454,6 +3515,8 @@ class StandaloneSuite(QWidget):
                 "positions": copy.deepcopy(cfg["positions"]),
                 "colors": copy.deepcopy(cfg["colors"]),
             }
+            if cfg.get("mode") == "custom_theme" and str(idx) in self.state.get("tl_custom_themes", {}):
+                entry["custom_theme"] = copy.deepcopy(self.state["tl_custom_themes"][str(idx)])
         self._get_gauge_presets()[name] = entry
         save_state(self.state)
         self._refresh_preset_combos(name)
@@ -3499,11 +3562,12 @@ class StandaloneSuite(QWidget):
 
     def push_rgb_now(self, skip_tl: bool = False):
         mode = self.state.get("mode", "windows_hold")
-        if mode == "windows_hold":
+        if mode == "windows_hold" and not self.state.get("fan_lights_off", False):
             self.restore_windows_preset()
             return
-        cols = self.state["colors"]
-        c = list((0, 0, 0)) if mode == "off_center" else cols["Center"]
+        _flo = bool(self.state.get("fan_lights_off", False))
+        cols = self.state["windows_colors"] if mode == "windows_hold" else self.state["colors"]
+        c = list((0, 0, 0)) if (_flo or mode == "off_center") else cols["Center"]
         i = list((0, 0, 0)) if mode in ("off_inner", "off_inner_outer") else cols["Inner"]
         o = list((0, 0, 0)) if mode in ("off_outer", "off_inner_outer") else cols["Outer"]
         devs = self.engine.devices or self.engine.poll_devices()
@@ -3540,6 +3604,23 @@ class StandaloneSuite(QWidget):
             self.tl_col_btn.setStyleSheet(f"background:{hx};color:{'#000' if (nr+ng+nb)>380 else '#fff'}")
             save_state(self.state)
             threading.Thread(target=self.push_tl_ring_now, daemon=True).start()
+
+    def _clear_fan_lights_off_for_all_on(self):
+        if self.state.get("fan_lights_off", False):
+            self.state["fan_lights_off"] = False
+            if hasattr(self, "fan_lights_off_chk"):
+                self.fan_lights_off_chk.blockSignals(True)
+                self.fan_lights_off_chk.setChecked(False)
+                self.fan_lights_off_chk.blockSignals(False)
+
+    def on_fan_lights_off_toggled(self, checked: bool):
+        self.state["fan_lights_off"] = bool(checked)
+        save_state(self.state)
+        self.show_status("Fan Lights Off OVERRIDE ENABLED (Center fan blades OFF; Inner/Outer rings active)" if checked else "Fan Lights Off override disabled (Center fan blades restored)")
+        if self.state.get("rgb_effect_mode", "static") != "static":
+            threading.Thread(target=self.push_hw_effect_now, daemon=True).start()
+        else:
+            threading.Thread(target=self.push_rgb_now, daemon=True).start()
 
     def on_tl_toggle(self, checked: bool):
         self.state["tl_enabled"] = bool(checked)
@@ -3917,7 +3998,9 @@ class StandaloneSuite(QWidget):
                     self.h2_bind_btn.setText("Bind 480 LCD")
                     self.h2_bind_btn.setStyleSheet("background:#334155;color:#cbd5e1;font-weight:bold")
         if hasattr(self, "theme_designer"):
-            self.theme_designer.canvas.set_live(getattr(self, "last_cpu", 44.0), getattr(self, "last_gpu", 39.0), int(getattr(self, "live_pump_rpm", 2300) or 2300), float(getattr(self, "live_coolant_c", 31.0) or 31.0))
+            _c_args = (getattr(self, "last_cpu", 44.0), getattr(self, "last_gpu", 39.0), int(getattr(self, "live_pump_rpm", 2300) or 2300), float(getattr(self, "live_coolant_c", 31.0) or 31.0))
+            self.theme_designer.canvas.set_live(*_c_args)
+            if hasattr(self.theme_designer, "canvas_bot"): self.theme_designer.canvas_bot.set_live(*_c_args)
         if hasattr(self, "tl_preview_lbl") and hasattr(self, "_last_tl_jpgs"):
             sel_idx = self.active_lcd_cb.currentIndex() if hasattr(self, "active_lcd_cb") else 0
             t_jpg = self._last_tl_jpgs.get(sel_idx)
@@ -3936,6 +4019,7 @@ class StandaloneSuite(QWidget):
                     tpt.drawPixmap(0, 0, tsc)
                     tpt.end()
                     self.tl_preview_lbl.setPixmap(tcirc)
+                    if hasattr(self, "tl_preview_lbl_bot"): self.tl_preview_lbl_bot.setPixmap(tcirc)
         if hasattr(self, "h2_preview_lbl") and getattr(self, "_last_h2_jpg", None):
             px = QPixmap()
             if px.loadFromData(self._last_h2_jpg, "JPG"):
@@ -3954,6 +4038,7 @@ class StandaloneSuite(QWidget):
                 pt.drawPixmap(0, 0, scaled)
                 pt.end()
                 self.h2_preview_lbl.setPixmap(circ)
+                if hasattr(self, "h2_preview_lbl_bot"): self.h2_preview_lbl_bot.setPixmap(circ)
         self.live.setText(f"CPU: {self.last_cpu:.0f}°C | GPU: {g_str} | Pump: {self.live_pump_rpm} | Devs: {cnt}")
         if hasattr(self, "_refresh_sysmon_page"):
             self._refresh_sysmon_page(cnt)
@@ -4088,7 +4173,8 @@ def run_headless():
             if devs and (now_m - last_rgb >= 25.0):
                 mode = state.get("mode", "windows_hold")
                 cols = state["windows_colors"] if mode == "windows_hold" else state["colors"]
-                c = [0, 0, 0] if mode == "off_center" else cols["Center"]
+                _flo = bool(state.get("fan_lights_off", False))
+                c = [0, 0, 0] if (_flo or mode == "off_center") else cols["Center"]
                 i = [0, 0, 0] if mode in ("off_inner", "off_inner_outer") else cols["Inner"]
                 o = [0, 0, 0] if mode in ("off_outer", "off_inner_outer") else cols["Outer"]
                 for mac_str, d in devs.items():
