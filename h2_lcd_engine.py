@@ -82,7 +82,7 @@ class HydroShift2LcdEngine:
             return b""
         with self.lock:
             try:
-                self.dev.write(0x01, payload, timeout=2000)
+                self.dev.write(0x01, payload, timeout=3500)
                 return bytes(self.dev.read(0x81, 512, timeout=300))
             except Exception:
                 return b""
@@ -159,7 +159,7 @@ class HydroShift2LcdEngine:
         pkt = bytearray(PACKET_BUF_LEN)
         pkt[:512] = header
         pkt[512 : 512 + len(jpg_bytes)] = jpg_bytes
-        return self._exchange(bytes(pkt), read_reply=True)
+        return self._exchange(bytes(pkt), read_reply=False)
 
     @staticmethod
     def encode_image_file(path: str, rotation: int = 0) -> bytes:

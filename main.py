@@ -383,6 +383,8 @@ class StandaloneSuite(QWidget):
         self.worker.start()
         self.lcd_worker = threading.Thread(target=self.lcd_loop, daemon=True)
         self.lcd_worker.start()
+        self.lcd_prev_worker = threading.Thread(target=self.lcd_preview_loop, daemon=True)
+        self.lcd_prev_worker.start()
         self._identifying_fan = False
         self.rgb_anim_worker = threading.Thread(target=self._rgb_anim_loop, daemon=True)
         self.rgb_anim_worker.start()
@@ -2514,7 +2516,7 @@ class StandaloneSuite(QWidget):
         if txt and txt != "None (Off)": self._tl_active_font_target = txt; self._tl_active_pos_target = txt; self.on_lcd_font_target_changed(txt); self.on_lcd_pos_target_changed(txt)
         else: self._tl_active_font_target = self.lcd_font_target.currentText(); self._tl_active_pos_target = self.lcd_pos_target.currentText(); self.on_lcd_font_target_changed(self._tl_active_font_target); self.on_lcd_pos_target_changed(self._tl_active_pos_target)
         threading.Thread(target=lambda: self.push_lcd_frame(idx), daemon=True).start()
-    def push_lcd_frame(self, fan_idx: int = 0):
+    def push_lcd_frame(self, fan_idx: int = 0, preview_only: bool = False):
         if getattr(self, "_tl_resetting", False):
             return
         cfg = self._fan_lcd_cfg(fan_idx)
@@ -2552,7 +2554,7 @@ class StandaloneSuite(QWidget):
                 if not hasattr(self, "_last_tl_jpgs"):
                     self._last_tl_jpgs = {}
                 self._last_tl_jpgs[fan_idx] = jpg
-                if fan_idx < len(engs):
+                if not preview_only and fan_idx < len(engs):
                     engs[fan_idx].send_jpeg_bytes(jpg)
         except Exception:
             pass
@@ -2842,20 +2844,23 @@ class StandaloneSuite(QWidget):
             self.on_h2_font_target_changed(self._h2_active_font_target)
             self.on_h2_pos_target_changed(self._h2_active_pos_target)
         save_state(self.state); threading.Thread(target=self.push_h2_frame, daemon=True).start()
-    def push_h2_frame(self):
+    def push_h2_frame(self, preview_only: bool = False):
         if getattr(self, "_h2_resetting", False) or getattr(self, "_h2_rot_busy", False):
             return
         mode = self.state.get("h2_lcd_mode", "telemetry")
         if mode == "idle":
             return
+        if preview_only:
+            self._push_h2_frame_locked(mode, preview_only=True)
+            return
         if not self._h2_push_lock.acquire(blocking=False):
             return
         try:
-            self._push_h2_frame_locked(mode)
+            self._push_h2_frame_locked(mode, preview_only=False)
         finally:
             self._h2_push_lock.release()
 
-    def _push_h2_frame_locked(self, mode: str):
+    def _push_h2_frame_locked(self, mode: str, preview_only: bool = False):
         rot = int(self.state.get("h2_lcd_rotation", 0))
         try:
             if mode == "custom_theme" and isinstance(self.state.get("h2_custom_theme"), dict):
@@ -2894,7 +2899,7 @@ class StandaloneSuite(QWidget):
                 except Exception:
                     pass
             self._last_h2_jpg = jpg
-            if not self.h2_lcd.send_jpeg_bytes(jpg):
+            if not preview_only and not self.h2_lcd.send_jpeg_bytes(jpg):
                 self.h2_lcd.initialized = False
 
         except Exception:
@@ -3936,6 +3941,24 @@ class StandaloneSuite(QWidget):
                 print("HW_LOOP_ERR:", repr(_ex), flush=True)
             time.sleep(1.0)
 
+    def lcd_preview_loop(self):
+        last_sec = -1
+        while not self.stop_flag:
+            try:
+                cur_sec = int(time.time())
+                if cur_sec != last_sec:
+                    sel_tl = self.active_lcd_cb.currentIndex() if hasattr(self, "active_lcd_cb") else 0
+                    if self._fan_lcd_cfg(sel_tl).get("mode") in ("telemetry", "custom_theme"):
+                        self.push_lcd_frame(sel_tl, preview_only=True)
+                    h2_m = self.state.get("h2_lcd_mode", "telemetry")
+                    h2_t = int(self.state.get("h2_wireless_theme", 0))
+                    if h2_m in ("telemetry", "custom_theme") and h2_t != 1:
+                        self.push_h2_frame(preview_only=True)
+                    last_sec = cur_sec
+            except Exception:
+                pass
+            time.sleep(max(0.05, 1.02 - (time.time() % 1.0)))
+
     def lcd_loop(self):
         last_telem = 0.0
         while not self.stop_flag:
@@ -3945,7 +3968,7 @@ class StandaloneSuite(QWidget):
                 h2_t = int(self.state.get("h2_wireless_theme", 0))
                 if h2_m == "desktop" or (h2_m != "idle" and h2_t == 1):
                     self.push_h2_frame()
-                if now_m - last_telem >= 2.0:
+                if now_m - last_telem >= 2.2:
                     try:
                         with open("/proc/meminfo") as mf:
                             mi = {ln.split(":")[0]: int(ln.split(":")[1].strip().split()[0]) for ln in mf if ":" in ln}
@@ -3958,11 +3981,11 @@ class StandaloneSuite(QWidget):
                             break
                     except Exception:
                         pass
-                    for _fi in range(8):
+                    for _fi in range(max(1, len(self._all_lcd_engines()))):
                         if self._fan_lcd_cfg(_fi).get("mode") in ("telemetry", "custom_theme"):
-                            self.push_lcd_frame(_fi)
+                            threading.Thread(target=lambda idx=_fi: self.push_lcd_frame(idx), daemon=True).start()
                     if h2_m in ("telemetry", "custom_theme") and h2_t != 1:
-                        self.push_h2_frame()
+                        threading.Thread(target=self.push_h2_frame, daemon=True).start()
                     last_telem = now_m
             except Exception:
                 pass

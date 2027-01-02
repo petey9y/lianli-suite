@@ -540,9 +540,14 @@ def render_custom_theme_image(
 
 def render_custom_theme_jpg(theme: dict, cpu_temp=44.0, gpu_temp=39.0, pump_rpm=2300, coolant_c=31.0, rotation=0) -> bytes:
     img = render_custom_theme_image(theme, cpu_temp=cpu_temp, gpu_temp=gpu_temp, pump_rpm=pump_rpm, coolant_c=coolant_c, rotation=rotation)
-    buf = io.BytesIO()
-    img.save(buf, format="JPEG", quality=86)
-    return buf.getvalue()
+    data = b""
+    for q in (86, 78, 70, 62, 54):
+        buf = io.BytesIO()
+        img.save(buf, format="JPEG", quality=q)
+        data = buf.getvalue()
+        if len(data) <= 64500:
+            break
+    return data
 
 
 class ThemeCanvasWidget(QWidget):
