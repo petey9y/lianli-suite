@@ -656,6 +656,10 @@ class ThemeDesignerWidget(QWidget):
             ("Aviator Titanium", str(pathlib.Path(__file__).resolve().parent / "watch_dials" / "aviator_titanium.png")),
             ("Carrera Carbon", str(pathlib.Path(__file__).resolve().parent / "watch_dials" / "carrera_carbon.png")),
             ("Moonphase Silver", str(pathlib.Path(__file__).resolve().parent / "watch_dials" / "moonphase_silver.png")),
+            ("Speedmaster Panda", str(pathlib.Path(__file__).resolve().parent / "watch_dials" / "speedmaster_panda.png")),
+            ("Submariner Emerald", str(pathlib.Path(__file__).resolve().parent / "watch_dials" / "submariner_emerald.png")),
+            ("Navitimer Slide-Rule", str(pathlib.Path(__file__).resolve().parent / "watch_dials" / "navitimer_sliderule.png")),
+            ("Skeleton Tourbillon", str(pathlib.Path(__file__).resolve().parent / "watch_dials" / "skeleton_tourbillon.png")),
         ]
         self.watch_dial_cb.addItems([x[0] for x in self._watch_dials])
         cur_img = str(self.cur_theme.get("bg_image", ""))
@@ -917,7 +921,15 @@ class ThemeDesignerWidget(QWidget):
             self._sync_theme_color_btns(); self.canvas.update(); self._persist_draft()
 
     def _pick_bg_image(self):
-        fn, _ = QFileDialog.getOpenFileName(self, "Select Wallpaper Image", str(pathlib.Path.home()), "Images (*.png *.jpg *.jpeg *.webp)")
+        fn, _ = QFileDialog.getOpenFileName(self, "Select Wallpaper Image", str(pathlib.Path.home()), "Images (*.png *.jpg *.jpeg *.webp *.svg)")
+        if fn and fn.lower().endswith(".svg"):
+            from PyQt6.QtSvg import QSvgRenderer
+            from PyQt6.QtGui import QImage, QPainter
+            out_png = THEMES_DIR / (pathlib.Path(fn).stem + "_svg.png")
+            ren = QSvgRenderer(fn)
+            qi = QImage(480, 480, QImage.Format.Format_ARGB32); qi.fill(0)
+            qp = QPainter(qi); ren.render(qp); qp.end(); qi.save(str(out_png), "PNG")
+            fn = str(out_png)
         if fn:
             self.cur_theme["bg_image"] = fn; self.cur_theme["bg_mode"] = "image"; self.bg_mode_cb.setCurrentIndex(2); self._sync_theme_color_btns(); self.canvas.update(); self._persist_draft()
 

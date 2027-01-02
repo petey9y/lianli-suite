@@ -6,7 +6,7 @@ from PyQt6.QtGui import QCursor
 #!/usr/bin/env python3
 import os, sys, json, glob, pathlib, copy, subprocess, threading, time
 from PyQt6.QtWidgets import (
-    QApplication, QWidget, QVBoxLayout, QHBoxLayout, QLabel, QRadioButton,
+    QApplication, QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QLabel, QRadioButton,
     QPushButton, QGroupBox, QColorDialog, QButtonGroup, QSlider, QComboBox,
     QCheckBox, QFileDialog, QFrame, QStackedWidget, QInputDialog, QScrollArea,
     QSystemTrayIcon, QMenu
@@ -31,6 +31,10 @@ if not STATE_PATH.exists() and (SUITE_DIR / "profile.json").exists():
     except Exception:
         pass
 TEMP_POINTS = (30.0, 45.0, 60.0, 75.0, 85.0)
+
+def _tl_ring_br_scale(pct: int) -> float:
+    v = max(0.0, min(100.0, float(pct))) / 100.0
+    return 0.0 if v <= 0.0 else (v ** 1.343)
 
 DEFAULT_STATE = {
     "mode": "windows_hold",
@@ -626,25 +630,33 @@ class StandaloneSuite(QWidget):
         swl = QVBoxLayout(sw)
         self.bg, self.radios = QButtonGroup(self), {}
         opts = (
-            ("Pass-Through Preset", "windows_hold"),
-            ("All Zones ON (Center + Inner + Outer)", "all_on"),
-            ("Center OFF  (Fan Blades Off)", "off_center"),
-            ("Inner OFF   (Trim Ring Off)", "off_inner"),
-            ("Outer OFF   (Side Mirrors Off)", "off_outer"),
+            ("Pass-Through Preset", "windows_hold", 0, 0),
+            ("Inner OFF   (Trim Ring Off)", "off_inner", 0, 1),
+            ("All Zones ON (Center + Inner + Outer)", "all_on", 1, 0),
+            ("Outer OFF   (Side Mirrors Off)", "off_outer", 1, 1),
+            ("Center OFF  (Fan Blades Off)", "off_center", 2, 0),
+            ("Both Inner and Outer Off", "off_inner_outer", 2, 1),
         )
         rb_qss = (
             "QRadioButton{spacing:8px;padding:3px;font-size:13px;color:#e2e8f0;background:transparent} "
             "QRadioButton::indicator{width:15px;height:15px;border-radius:8px;border:2px solid #ca8a04;background:#0f172a} "
             "QRadioButton::indicator:checked{background:#eab308;border:2px solid #fde047}"
         )
-        for idx, (lbl, val) in enumerate(opts):
+        sw_grid = QGridLayout()
+        sw_grid.setContentsMargins(0, 0, 0, 0)
+        sw_grid.setHorizontalSpacing(14)
+        sw_grid.setVerticalSpacing(4)
+        sw_grid.setColumnStretch(0, 1)
+        sw_grid.setColumnStretch(1, 1)
+        for idx, (lbl, val, row_i, col_i) in enumerate(opts):
             rb = QRadioButton(lbl)
             rb.setStyleSheet(rb_qss)
             rb.setChecked(self.state.get("mode", "windows_hold") == val)
             rb.toggled.connect(lambda chk, v=val: self.on_mode(v) if chk else None)
             self.bg.addButton(rb, idx)
-            swl.addWidget(rb)
+            sw_grid.addWidget(rb, row_i, col_i)
             self.radios[val] = rb
+        swl.addLayout(sw_grid)
         self.tl_chk = QCheckBox("TL Rear Fan Lighting ON (Uncheck to turn TL frame LEDs OFF)")
         self.tl_chk.setChecked(bool(self.state.get("tl_enabled", True)))
         self.tl_chk.setStyleSheet("color:#38bdf8;font-weight:bold;margin-top:6px;background:transparent")
@@ -836,8 +848,8 @@ class StandaloneSuite(QWidget):
                 c, i, o = blend, inv, blend
             out.append(dict(
                 Center=list((0, 0, 0)) if mode == "off_center" else c,
-                Inner=list((0, 0, 0)) if mode == "off_inner" else i,
-                Outer=list((0, 0, 0)) if mode == "off_outer" else o,
+                Inner=list((0, 0, 0)) if mode in ("off_inner", "off_inner_outer") else i,
+                Outer=list((0, 0, 0)) if mode in ("off_outer", "off_inner_outer") else o,
             ))
         return out
 
@@ -958,11 +970,11 @@ class StandaloneSuite(QWidget):
 
                 if mode == "off_center":
                     for idx in range(0, 8): fan[idx] = [0, 0, 0]
-                if mode == "off_inner":
+                if mode in ("off_inner", "off_inner_outer"):
                     for idx in (*range(8, 18), *range(26, 36)): fan[idx] = [0, 0, 0]
-                if mode == "off_outer":
+                if mode in ("off_outer", "off_inner_outer"):
                     for idx in (*range(18, 26), *range(36, 44)): fan[idx] = [0, 0, 0]
-                br_scale = max(0.0, min(1.0, int(self.state.get("rgb_effect_brightness", 100)) / 100.0))
+                br_scale = _tl_ring_br_scale(self.state.get("rgb_effect_brightness", 100))
                 for px in fan:
                     raw_seq.extend((int(round(px[0] * br_scale)), int(round(px[1] * br_scale)), int(round(px[2] * br_scale))))
         return bytes(raw_seq)
@@ -1004,7 +1016,7 @@ class StandaloneSuite(QWidget):
         counts = [min(4, max(1, int(devs[m].get("fan_count", 3)))) for m in slinf_macs]
         tot = max(1, sum(counts))
         tl_en = bool(self.state.get("tl_enabled", True))
-        tl_br = max(0.0, min(1.0, int(self.state.get("tl_ring_brightness", 100)) / 100.0))
+        tl_br = _tl_ring_br_scale(self.state.get("tl_ring_brightness", 100))
 
         off = 0
         rev_map = self.state.get("rack_reverse", {})
@@ -1146,12 +1158,12 @@ class StandaloneSuite(QWidget):
                 mode = self.state.get("mode", "windows_hold")
                 cols = self.state.get("windows_colors", self.state["colors"]) if mode == "windows_hold" else self.state["colors"]
                 base_c = list((0, 0, 0)) if mode == "off_center" else list(cols["Center"])
-                base_i = list((0, 0, 0)) if mode == "off_inner" else list(cols["Inner"])
-                base_o = list((0, 0, 0)) if mode == "off_outer" else list(cols["Outer"])
+                base_i = list((0, 0, 0)) if mode in ("off_inner", "off_inner_outer") else list(cols["Inner"])
+                base_o = list((0, 0, 0)) if mode in ("off_outer", "off_inner_outer") else list(cols["Outer"])
                 use_pf = bool(self.state.get("per_fan_rgb_enabled", False))
                 tl_en = bool(self.state.get("tl_enabled", True))
                 tl_col = self.state.get("tl_ring_color")
-                tl_br = max(0.0, min(1.0, int(self.state.get("tl_ring_brightness", 100)) / 100.0))
+                tl_br = _tl_ring_br_scale(self.state.get("tl_ring_brightness", 100))
 
                 def _push_highlight():
                     offset = 0
@@ -1166,8 +1178,8 @@ class StandaloneSuite(QWidget):
                                 ent = self._get_per_fan_entry(min(11, g_num))
                                 zones.append(dict(
                                     Center=list((0, 0, 0)) if mode == "off_center" else list(ent["Center"]),
-                                    Inner=list((0, 0, 0)) if mode == "off_inner" else list(ent["Inner"]),
-                                    Outer=list((0, 0, 0)) if mode == "off_outer" else list(ent["Outer"]),
+                                    Inner=list((0, 0, 0)) if mode in ("off_inner", "off_inner_outer") else list(ent["Inner"]),
+                                    Outer=list((0, 0, 0)) if mode in ("off_outer", "off_inner_outer") else list(ent["Outer"]),
                                 ))
                             else:
                                 zones.append(dict(Center=base_c, Inner=base_i, Outer=base_o))
@@ -1224,8 +1236,8 @@ class StandaloneSuite(QWidget):
             ent = self._get_per_fan_entry(global_fan_num)
             zones.append({
                 "Center": [0, 0, 0] if mode == "off_center" else list(ent["Center"]),
-                "Inner": [0, 0, 0] if mode == "off_inner" else list(ent["Inner"]),
-                "Outer": [0, 0, 0] if mode == "off_outer" else list(ent["Outer"]),
+                "Inner": [0, 0, 0] if mode in ("off_inner", "off_inner_outer") else list(ent["Inner"]),
+                "Outer": [0, 0, 0] if mode in ("off_outer", "off_inner_outer") else list(ent["Outer"]),
             })
         return zones
 
@@ -2805,7 +2817,10 @@ class StandaloneSuite(QWidget):
             self._h2_push_lock.release()
 
     def _push_h2_frame_locked(self, mode: str):
-        rot = int(self.state.get("h2_lcd_rotation", 0))
+        hw_rot = int(self.state.get("h2_lcd_rotation", 0))
+        if getattr(self.h2_lcd, "rotation", 0) != hw_rot:
+            self.h2_lcd.set_rotation(hw_rot)
+        rot = 0
         try:
             if mode == "custom_theme" and isinstance(self.state.get("h2_custom_theme"), dict):
                 jpg = render_custom_theme_jpg(self.state["h2_custom_theme"], cpu_temp=self.last_cpu, gpu_temp=self.last_gpu, pump_rpm=self.live_pump_rpm, coolant_c=self.live_coolant_c, rotation=rot)
@@ -3180,9 +3195,13 @@ class StandaloneSuite(QWidget):
         self.show_status(f"480 Preview Canvas: {'Square (Full 480×480)' if is_sq else 'Round (Circular Bezel)'}")
 
     def on_h2_rot_changed(self, idx: int):
-        self.state["h2_lcd_rotation"] = idx * 90
+        deg = (int(idx) % 4) * 90
+        self.state["h2_lcd_rotation"] = deg
         save_state(self.state)
-        threading.Thread(target=self.push_h2_frame, daemon=True).start()
+        def _apply_h2_rot():
+            self.h2_lcd.set_rotation(deg)
+            self.push_h2_frame()
+        threading.Thread(target=_apply_h2_rot, daemon=True).start()
 
     def on_h2_brightness(self, val: int):
         v = max(0, min(100, int(val)))
@@ -3467,16 +3486,17 @@ class StandaloneSuite(QWidget):
     def push_rgb_now(self, skip_tl: bool = False):
         mode = self.state.get("mode", "windows_hold")
         if mode == "windows_hold":
+            self.restore_windows_preset()
             return
         cols = self.state["colors"]
         c = list((0, 0, 0)) if mode == "off_center" else cols["Center"]
-        i = list((0, 0, 0)) if mode == "off_inner" else cols["Inner"]
-        o = list((0, 0, 0)) if mode == "off_outer" else cols["Outer"]
+        i = list((0, 0, 0)) if mode in ("off_inner", "off_inner_outer") else cols["Inner"]
+        o = list((0, 0, 0)) if mode in ("off_outer", "off_inner_outer") else cols["Outer"]
         devs = self.engine.devices or self.engine.poll_devices()
         sent = 0
         for mac_str, d in devs.items():
             if not d.get("is_aio") and not (skip_tl and mac_str == "cf:a5:87:e5:66:e1"):
-                self.engine.set_zone_rgb(mac_str, c, i, o, brightness=max(0.0, min(1.0, int(self.state.get("rgb_effect_brightness", 100)) / 100.0)), tl_enabled=bool(self.state.get("tl_enabled", True)), tl_color=self.state.get("tl_ring_color"), tl_brightness=max(0.0, min(1.0, int(self.state.get("tl_ring_brightness", 100)) / 100.0)), per_fan_zones=self._build_per_fan_slice_for_mac(devs, mac_str, mode))
+                self.engine.set_zone_rgb(mac_str, c, i, o, brightness=_tl_ring_br_scale(self.state.get("rgb_effect_brightness", 100)), tl_enabled=bool(self.state.get("tl_enabled", True)), tl_color=self.state.get("tl_ring_color"), tl_brightness=_tl_ring_br_scale(self.state.get("tl_ring_brightness", 100)), per_fan_zones=self._build_per_fan_slice_for_mac(devs, mac_str, mode))
                 sent += 1
         if not skip_tl:
             self.show_status(f"RF RGB sent to {sent} fan group(s) [{mode}]")
@@ -3484,7 +3504,7 @@ class StandaloneSuite(QWidget):
     def push_tl_ring_now(self):
         tl_on = bool(self.state.get("tl_enabled", True))
         tl_col = self.state.get("tl_ring_color", list((0, 180, 255)))
-        tl_br = max(0.0, min(1.0, int(self.state.get("tl_ring_brightness", 100)) / 100.0))
+        tl_br = _tl_ring_br_scale(self.state.get("tl_ring_brightness", 100))
         self.engine.set_zone_rgb("cf:a5:87:e5:66:e1", tl_col, tl_col, tl_col, tl_enabled=tl_on, tl_color=tl_col, tl_brightness=tl_br)
         self.show_status(f"TL Rear Ring updated ({'ON' if tl_on else 'OFF'}, {int(tl_br*100)}%)")
 
@@ -3519,7 +3539,7 @@ class StandaloneSuite(QWidget):
         sent = 0
         for mac_str, d in devs.items():
             if not d.get("is_aio"):
-                self.engine.set_zone_rgb(mac_str, wcols["Center"], wcols["Inner"], wcols["Outer"], tl_enabled=tl_on, tl_color=self.state.get("tl_ring_color"), tl_brightness=max(0.0, min(1.0, int(self.state.get("tl_ring_brightness", 100)) / 100.0)))
+                self.engine.set_zone_rgb(mac_str, wcols["Center"], wcols["Inner"], wcols["Outer"], tl_enabled=tl_on, tl_color=self.state.get("tl_ring_color"), tl_brightness=_tl_ring_br_scale(self.state.get("tl_ring_brightness", 100)))
                 sent += 1
         self.show_status(f"Applied Pass-Through Preset to {sent} fan group(s)")
 
@@ -3780,19 +3800,43 @@ class StandaloneSuite(QWidget):
                         if abs(_nd - self._last_sent_pwm.get(mac_str, -999)) >= 2:
                             self.engine.set_fan_pwm(mac_str, _nd)
                             self._last_sent_pwm[mac_str] = _nd
-                if devs and self.state.get("mode") != "windows_hold":
-                    drifted = any(
-                        (not d.get("is_aio"))
-                        and bool(d.get("effect_index"))
-                        and bool(self.engine.desired_effects.get(m))
-                        and (d.get("effect_index") != self.engine.desired_effects.get(m))
-                        for m, d in devs.items()
-                    )
-                    if self.state.get("rgb_effect_mode", "static") == "static":
-                        if drifted:
+                _now_wall = time.time()
+                _last_wall = getattr(self, "_hw_last_wall", _now_wall)
+                self._hw_last_wall = _now_wall
+                if (_now_wall - _last_wall) > 5.0:
+                    self._seen_rf_macs = set()
+                    self._last_sent_pwm = {}
+                    time.sleep(2.5)
+                if devs:
+                    if not hasattr(self, "_seen_rf_macs"):
+                        self._seen_rf_macs = set()
+                    cur_rf_macs = {m for m, d in devs.items() if not d.get("is_aio")}
+                    newly_bound = cur_rf_macs - self._seen_rf_macs
+                    if newly_bound:
+                        self._seen_rf_macs.update(newly_bound)
+                        time.sleep(1.2)
+                        if self.state.get("rgb_effect_mode", "static") == "static":
                             self.push_rgb_now()
-                    elif any((not d.get("is_aio")) and d.get("effect_index") == b"\x00\x00\x00\x00" for d in devs.values()):
-                        self.push_hw_effect_now()
+                        else:
+                            self.push_hw_effect_now()
+                    elif self.state.get("mode") != "windows_hold":
+                        drifted = any(
+                            (not d.get("is_aio"))
+                            and (
+                                d.get("effect_index") == b"\x00\x00\x00\x00"
+                                or (
+                                    bool(d.get("effect_index"))
+                                    and bool(self.engine.desired_effects.get(m))
+                                    and (d.get("effect_index") != self.engine.desired_effects.get(m))
+                                )
+                            )
+                            for m, d in devs.items()
+                        )
+                        if self.state.get("rgb_effect_mode", "static") == "static":
+                            if drifted:
+                                self.push_rgb_now()
+                        elif any((not d.get("is_aio")) and d.get("effect_index") == b"\x00\x00\x00\x00" for d in devs.values()):
+                            self.push_hw_effect_now()
             except Exception as _ex:
                 print("HW_LOOP_ERR:", repr(_ex), flush=True)
             time.sleep(1.0)
@@ -4031,11 +4075,11 @@ def run_headless():
                 mode = state.get("mode", "windows_hold")
                 cols = state["windows_colors"] if mode == "windows_hold" else state["colors"]
                 c = [0, 0, 0] if mode == "off_center" else cols["Center"]
-                i = [0, 0, 0] if mode == "off_inner" else cols["Inner"]
-                o = [0, 0, 0] if mode == "off_outer" else cols["Outer"]
+                i = [0, 0, 0] if mode in ("off_inner", "off_inner_outer") else cols["Inner"]
+                o = [0, 0, 0] if mode in ("off_outer", "off_inner_outer") else cols["Outer"]
                 for mac_str, d in devs.items():
                     if not d.get("is_aio"):
-                        engine.set_zone_rgb(mac_str, c, i, o, tl_enabled=bool(state.get("tl_enabled", True)), tl_color=state.get("tl_ring_color"), tl_brightness=max(0.0, min(1.0, int(state.get("tl_ring_brightness", 100)) / 100.0)))
+                        engine.set_zone_rgb(mac_str, c, i, o, tl_enabled=bool(state.get("tl_enabled", True)), tl_color=state.get("tl_ring_color"), tl_brightness=_tl_ring_br_scale(state.get("tl_ring_brightness", 100)))
                 last_rgb = now_m
             if now_m - last_lcd >= 2.0:
                 for idx in range(8):

@@ -37,6 +37,7 @@ class HydroShift2LcdEngine:
         self.start_mono = time.monotonic()
         self.last_ts = 0
         self.brightness = 100
+        self.rotation = 0
 
     def _build_packet_header(self, cmd: int, params: bytes = b"") -> bytes:
         buf = bytearray(500)
@@ -119,6 +120,7 @@ class HydroShift2LcdEngine:
         if not self.initialized:
             self._exchange(self._build_packet_header(CMD_STOP_PLAY))
             time.sleep(0.08)
+            self._exchange(self._build_packet_header(CMD_ROTATE, bytes([(int(self.rotation) // 90) % 4])))
             self._exchange(self._build_packet_header(CMD_FRAME_RATE, bytes([30])))
             self._exchange(self._build_packet_header(CMD_STOP_CLOCK))
             self._exchange(self._build_packet_header(CMD_CLEAR_PNG))
@@ -132,6 +134,15 @@ class HydroShift2LcdEngine:
             ppkt[512 : 512 + len(png_b)] = png_b
             self._exchange(bytes(ppkt))
             self.initialized = True
+
+    def set_rotation(self, deg: int) -> bool:
+        self.rotation = ((int(deg) // 90) % 4) * 90
+        self.ensure_init()
+        arg = bytes([(self.rotation // 90) % 4])
+        ok = self._exchange(self._build_packet_header(CMD_ROTATE, arg), read_reply=True)
+        time.sleep(0.06)
+        self._exchange(self._build_packet_header(CMD_ROTATE, arg), read_reply=True)
+        return ok
 
     def set_brightness(self, val: int) -> bool:
         level = max(0, min(100, int(val)))
